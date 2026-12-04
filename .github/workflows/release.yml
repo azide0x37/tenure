@@ -97,6 +97,9 @@ jobs:
           codesign --verify --strict --all-architectures "$app"
           test -s "$app/Contents/Resources/Tenure.icns"
           test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          test -s "$mount/.background.tiff"
+          test -s "$mount/.DS_Store"
+          test "$(readlink "$mount/Applications")" = /Applications
           "$app/Contents/MacOS/Tenure" --version
       - uses: actions/upload-artifact@v4
         with:

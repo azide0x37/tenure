@@ -2887,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "tenure-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "eframe",
  "egui",
@@ -2908,7 +2908,7 @@ dependencies = [
 
 [[package]]
 name = "tenure-capture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "log",
@@ -2922,14 +2922,14 @@ dependencies = [
 
 [[package]]
 name = "tenure-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "tenure-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "hprof-analyzer",
@@ -2945,7 +2945,7 @@ dependencies = [
 
 [[package]]
 name = "tenure-watch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "log",
  "notify",

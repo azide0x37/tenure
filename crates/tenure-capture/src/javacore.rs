@@ -18,7 +18,7 @@ use tenure_core::report::{JavacoreSummary, ThreadRow};
 
 use crate::error::{CaptureError, Result};
 use crate::input::Input;
-use crate::text::{java_text_encoding, js_space, js_trim, Encoding, Records};
+use crate::text::{java_text_encoding, java_text_encoding_of, js_space, js_trim, Encoding, Records};
 
 /// A map that iterates in first-insertion order and keeps an entry's position when its value
 /// is replaced, like a JavaScript `Map`. The joins iterate these in the workbench's order.
@@ -351,8 +351,7 @@ struct Parser {
     jc: Javacore,
     /// Every `3XMTHREADINFO` record before de-duplication.
     all: Vec<Thread>,
-    seen_tags: [bool; 5],
-    recognized: bool,
+    evidence: JavacoreEvidence,
     in_threads: bool,
     /// Index into `all` of the thread whose stack is being read.
     thread: Option<usize>,
@@ -360,6 +359,34 @@ struct Parser {
 }
 
 const SEEN: [&str; 5] = ["1TISIGINFO", "1TIDATETIME", "1CIPROCESSID", "1CIJAVAVERSION", "3XMTHREADINFO"];
+
+#[derive(Default)]
+struct JavacoreEvidence {
+    section: bool,
+    tags: [bool; SEEN.len()],
+}
+
+impl JavacoreEvidence {
+    fn observe(&mut self, line: &str) {
+        self.section |= tagged(line, "0SECTION").is_some();
+        for (seen, tag) in self.tags.iter_mut().zip(SEEN) {
+            if tagged(line, tag).is_some() {
+                *seen = true;
+            }
+        }
+    }
+
+    fn recognized(&self) -> bool {
+        self.section || self.tags.iter().filter(|&&seen| seen).count() >= 2
+    }
+}
+
+/// Apply the reader's record rules before registering an ambiguously named text file.
+pub(crate) fn has_javacore_records(head: &[u8], total: u64) -> bool {
+    let mut evidence = JavacoreEvidence::default();
+    each_java_line_in_head(head, total, java_text_encoding_of(head), |line| evidence.observe(line)).is_ok()
+        && evidence.recognized()
+}
 
 /// `^TAG\s`
 pub(crate) fn tagged<'a>(s: &'a str, tag: &str) -> Option<&'a str> {
@@ -432,8 +459,7 @@ impl Parser {
                 class_loaders: OrderedMap::default(),
             },
             all: Vec::new(),
-            seen_tags: [false; 5],
-            recognized: false,
+            evidence: JavacoreEvidence::default(),
             in_threads: false,
             thread: None,
             loader: None,
@@ -441,13 +467,8 @@ impl Parser {
     }
 
     fn line(&mut self, s: &str) {
-        for (i, tag) in SEEN.iter().enumerate() {
-            if tagged(s, tag).is_some() {
-                self.seen_tags[i] = true;
-            }
-        }
+        self.evidence.observe(s);
         if s.starts_with("0SECTION") {
-            self.recognized = true;
             // /^0SECTION\s+THREADS\b/
             self.in_threads = tagged(s, "0SECTION")
                 .map(skip_space)
@@ -518,8 +539,7 @@ impl Parser {
     }
 
     fn finish(mut self) -> Result<Javacore> {
-        let seen = self.seen_tags.iter().filter(|s| **s).count();
-        if !self.recognized && seen < 2 {
+        if !self.evidence.recognized() {
             return Err(CaptureError::format(format!(
                 "No recognized javacore sections or thread/environment tags in {} text.",
                 self.jc.encoding.label()

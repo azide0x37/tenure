@@ -26,6 +26,7 @@ pub enum SigKind {
     Phd,
     Hprof,
     Elf,
+    ElfCore,
     AixCore,
     Zos,
     Snap,
@@ -51,7 +52,7 @@ impl SigKind {
             SigKind::Tar => "tar",
             SigKind::Phd => "PHD",
             SigKind::Hprof => "HPROF",
-            SigKind::Elf => "ELF",
+            SigKind::Elf | SigKind::ElfCore => "ELF",
             SigKind::AixCore => "AIX core",
             SigKind::Zos => "z/OS dump",
             SigKind::Snap => "Snap",
@@ -69,14 +70,14 @@ impl SigKind {
         matches!(self, SigKind::Gzip | SigKind::Zip | SigKind::Tar)
     }
 
-    /// The role the bytes alone establish. Plain text needs its name as well.
+    /// The role established by the header alone.
     pub fn dump_kind(self) -> Option<DumpKind> {
         match self {
             SigKind::Phd => Some(DumpKind::Phd),
             SigKind::Hprof => Some(DumpKind::Hprof),
             SigKind::JavacoreText => Some(DumpKind::Javacore),
             SigKind::Snap => Some(DumpKind::Snap),
-            SigKind::Elf | SigKind::AixCore | SigKind::Zos => Some(DumpKind::Core),
+            SigKind::ElfCore | SigKind::AixCore | SigKind::Zos => Some(DumpKind::Core),
             _ => None,
         }
     }
@@ -162,7 +163,11 @@ pub fn magic(bytes: &[u8]) -> Option<SigKind> {
     } else if text.starts_with("JAVA PROFILE ") {
         SigKind::Hprof
     } else if at(0, &[0x7f, b'E', b'L', b'F']) {
-        SigKind::Elf
+        // ELF libraries and executables share the magic with process dumps. e_type
+        // is at offset 16 for both ELF32 and ELF64, in the file's own byte order.
+        let is_core = matches!(bytes.get(4), Some(1 | 2))
+            && matches!((bytes.get(5), bytes.get(16..18)), (Some(1), Some([4, 0])) | (Some(2), Some([0, 4])));
+        if is_core { SigKind::ElfCore } else { SigKind::Elf }
     } else if at(4, &[0x0f, 0xee, 0xdd, 0xb1]) || at(4, &[0x0f, 0xee, 0xdd, 0xb2]) {
         SigKind::AixCore
     } else if [0usize, 4, 8].iter().any(|&p| at(p, &[0xc4, 0xd9, 0xf1, 0x40]) || at(p, &[0xc4, 0xd9, 0xf2, 0x40])) {

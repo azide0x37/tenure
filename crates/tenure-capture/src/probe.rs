@@ -18,7 +18,7 @@ use tenure_core::{Arrival, Completeness, DumpKind, FileIdentity, Stamp};
 use crate::containers::{self, PeekOptions};
 use crate::error::{CaptureError, Result};
 use crate::input::Input;
-use crate::javacore::{each_java_line_in_head, process_id, strip_through, tagged};
+use crate::javacore::{each_java_line_in_head, has_javacore_records, process_id, strip_through, tagged};
 use crate::sniff::{classify_name, signature, SigKind};
 use crate::snap::header_in_head;
 use crate::text::{java_text_encoding_of, js_trim};
@@ -102,16 +102,14 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
     Ok(out)
 }
 
-/// The role a file plays, judged by bytes; plain text only with a name that says so.
+/// A name can select a text reader to try. Its contents must also match that reader.
 fn kind_for(sig: SigKind, name: &str, head: &[u8], total: u64) -> Option<DumpKind> {
     if let Some(kind) = sig.dump_kind() {
         return Some(kind);
     }
     match (sig, DumpKind::from_name(name)) {
-        (SigKind::Text, Some(DumpKind::Javacore)) => Some(DumpKind::Javacore),
-        (SigKind::Text, Some(DumpKind::Snap)) => Some(DumpKind::Snap),
-        // A Snap wrapped in z/OS records, or already formatted, sniffs as unknown.
-        (SigKind::Unknown, Some(DumpKind::Snap)) if snap_like(head, total) => Some(DumpKind::Snap),
+        (SigKind::Text | SigKind::Unknown, Some(DumpKind::Javacore)) if has_javacore_records(head, total) => Some(DumpKind::Javacore),
+        (SigKind::Text | SigKind::Unknown, Some(DumpKind::Snap)) if snap_like(head, total) => Some(DumpKind::Snap),
         _ => None,
     }
 }
@@ -384,6 +382,54 @@ mod tests {
         assert!(probe(&write(dir.path(), "photo.jpg", &[0xff, 0xd8, 0xff, 0xe0]), Arrival::Existing).unwrap().is_none());
         assert!(probe(&write(dir.path(), "empty.phd", b""), Arrival::Existing).unwrap().is_none());
         assert!(probe(&write(dir.path(), "backup.xz", &[0xfd, 0x37, 0x7a, 0x58, 0x5a, 0, 0]), Arrival::Existing).unwrap().is_none());
+    }
+
+    fn elf_header(class: u8, order: u8, file_type: u16) -> [u8; 64] {
+        let mut header = [0; 64];
+        header[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', class, order, 1]);
+        header[16..18].copy_from_slice(&if order == 2 { file_type.to_be_bytes() } else { file_type.to_le_bytes() });
+        header
+    }
+
+    #[test]
+    fn discovery_requires_elf_core_type_in_the_declared_byte_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for class in [1, 2] {
+            for order in [1, 2] {
+                for file_type in [1, 2, 3, 4] {
+                    let path = write(dir.path(), "renamed.bin", &elf_header(class, order, file_type));
+                    let kind = probe(&path, Arrival::Existing).unwrap().map(|id| id.kind);
+                    assert_eq!(kind, (file_type == 4).then_some(DumpKind::Core), "class {class}, order {order}, type {file_type}");
+                }
+            }
+        }
+        for header in [&elf_header(0, 1, 4)[..], &elf_header(2, 0, 4)[..], &elf_header(2, 1, 4)[..17]] {
+            assert!(probe(&write(dir.path(), "core.dmp", header), Arrival::Existing).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn mixed_archive_only_emits_recognized_dump_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let bom_text = b"\xef\xbb\xbfPackage information\r\n";
+        let duplicate_tag = b"1TIDATETIME Date: first\n1TIDATETIME Date: second\n";
+        let dump = phd_bytes();
+        let entries: &[(&str, &[u8])] = &[
+            ("package/info.txt", bom_text),
+            ("package/notes.txt", duplicate_tag),
+            ("package/Snap.trc", bom_text),
+            ("package/classic-level.armv8.node", &elf_header(2, 1, 3)),
+            ("tools/vhusbdarmpi4", &elf_header(1, 1, 2)),
+            ("incident/info.txt", JAVACORE.as_bytes()),
+            ("incident/renamed.bin", &dump),
+            ("incident/headerless.txt", b"1CIPROCESSID Process ID: 4242\n1CIJAVAVERSION JRE 8\n"),
+        ];
+        let path = write(dir.path(), "download.zip", &zip(entries));
+        let ids = probe_all(&path, Arrival::Existing).unwrap();
+        let members: Vec<_> = ids.iter().map(|id| (id.path.strip_prefix(&path).unwrap(), id.kind)).collect();
+        assert_eq!(members, [(Path::new("incident/info.txt"), DumpKind::Javacore),
+                             (Path::new("incident/renamed.bin"), DumpKind::Phd),
+                             (Path::new("incident/headerless.txt"), DumpKind::Javacore)]);
     }
 
     #[test]

@@ -26,8 +26,8 @@ resources="$app/Contents/Resources"
 icons="$stage/Tenure.iconset"
 mkdir -p "$app/Contents/MacOS" "$resources" "$icons" dist
 
-lipo -verify_arch arm64 "$1"
-lipo -verify_arch x86_64 "$2"
+lipo "$1" -verify_arch arm64
+lipo "$2" -verify_arch x86_64
 lipo -create "$1" "$2" -output "$app/Contents/MacOS/Tenure"
 chmod 755 "$app/Contents/MacOS/Tenure"
 for size in 16 32 128 256 512; do
@@ -45,7 +45,9 @@ cp LICENSE "$resources/LICENSE"
 # An ad-hoc signature seals both slices and resources; it is not Developer ID signing.
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --all-architectures "$app"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Tenure"
+for arch in arm64 x86_64; do
+    lipo "$app/Contents/MacOS/Tenure" -verify_arch "$arch"
+done
 ln -s /Applications "$volume/Applications"
 hdiutil create -quiet -ov -format UDZO -volname Tenure -srcfolder "$volume" dist/Tenure-macOS.dmg
 hdiutil verify dist/Tenure-macOS.dmg

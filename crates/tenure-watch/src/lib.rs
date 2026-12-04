@@ -184,7 +184,13 @@ impl Intake {
         let mut os_watcher = None;
         if let Some(root) = self.config.root.clone() {
             let existing = self.scan(&root, self.config.depth, Arrival::Existing);
-            match notify::recommended_watcher(move |event| {
+            match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                // Opening a directory during our own scan can itself emit an access event.
+                // Create, modify and remove events report content changes. A periodic poll
+                // checks when a writer has released a file.
+                if matches!(&event, Ok(e) if e.kind.is_access()) {
+                    return;
+                }
                 let _ = fs_tx.send(Msg::Fs(event));
             }) {
                 Ok(mut w) => match w.watch(&root, RecursiveMode::Recursive) {
@@ -199,14 +205,14 @@ impl Intake {
         }
 
         let mut last_rescan = Instant::now();
+        let mut next_poll = Instant::now() + self.config.poll;
         loop {
-            match rx.recv_timeout(self.config.poll) {
+            match rx.recv_timeout(next_poll.saturating_duration_since(Instant::now())) {
                 Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(Msg::Fs(Ok(event))) => {
                     for path in event.paths {
                         self.touched(&path);
                     }
-                    continue; // drain bursts before polling
                 }
                 Ok(Msg::Fs(Err(e))) => (self.sink)(WatchEvent::Problem { path: None, message: e.to_string() }),
                 Ok(Msg::Add(paths)) => {
@@ -221,7 +227,12 @@ impl Intake {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            self.poll();
+            // A busy share can send changes continuously. Stability checks still need
+            // two observations a full poll interval apart.
+            if Instant::now() >= next_poll {
+                self.poll();
+                next_poll = Instant::now() + self.config.poll;
+            }
             if last_rescan.elapsed() >= self.config.rescan {
                 last_rescan = Instant::now();
                 self.rescan();
@@ -489,6 +500,27 @@ mod tests {
         let stable = collect_stable(&rx, 1, Duration::from_secs(5));
         assert_eq!(stable.len(), 1);
         assert!(stable[0].arrived());
+    }
+
+    #[test]
+    fn continuous_notifications_allow_a_quiet_file_to_settle() {
+        let dir = tempfile::tempdir().unwrap();
+        let heap = dir.path().join("heapdump.20200804.025944.3576.0002.phd");
+        fs::write(&heap, phd_bytes()).unwrap();
+        let (tx, rx) = channel();
+        let watcher = Watcher::start(fast(), move |event| { let _ = tx.send(event); });
+        watcher.add(vec![heap.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let busy = dir.path().join("another-file.part");
+        while Instant::now() < deadline {
+            let update = notify::Event::new(notify::EventKind::Any).add_path(busy.clone());
+            watcher.tx.send(Msg::Fs(Ok(update))).unwrap();
+            if let Ok(WatchEvent::Stable(id)) = rx.recv_timeout(Duration::from_millis(5)) {
+                assert_eq!(id.path, heap);
+                return;
+            }
+        }
+        panic!("a stable dump was never reported while the share was busy");
     }
 
     #[test]

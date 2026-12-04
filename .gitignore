@@ -8,6 +8,7 @@ tenure.portable
 __pycache__/
 *.pyc
 *.phd
+!examples/thumbnail-cache.phd
 *.hprof
 *.dmp
 *.core

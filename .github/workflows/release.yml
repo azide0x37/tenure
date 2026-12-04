@@ -91,7 +91,9 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/Tenure-macOS.dmg
           trap 'hdiutil detach "$mount"' EXIT
           app="$mount/Tenure.app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Tenure"
+          for arch in arm64 x86_64; do
+            lipo "$app/Contents/MacOS/Tenure" -verify_arch "$arch"
+          done
           codesign --verify --strict --all-architectures "$app"
           test -s "$app/Contents/Resources/Tenure.icns"
           test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"

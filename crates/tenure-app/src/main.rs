@@ -99,7 +99,11 @@ pub(crate) fn choose_adapter(adapters: &[eframe::wgpu::Adapter], surface: Option
         .ok_or_else(|| {
             let found: Vec<String> = adapters.iter().map(|a| a.get_info()).map(|i| format!("{} ({:?})", i.name, i.backend)).collect();
             if found.is_empty() {
-                "No Direct3D 12 or Vulkan graphics adapter was found.".to_owned()
+                if cfg!(target_os = "macos") {
+                    "No Metal graphics adapter was found.".to_owned()
+                } else {
+                    "No Direct3D 12 or Vulkan graphics adapter was found.".to_owned()
+                }
             } else {
                 format!("None of the graphics adapters can draw to this window: {}.", found.join(", "))
             }

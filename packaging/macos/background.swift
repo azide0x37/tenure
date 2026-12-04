@@ -41,7 +41,8 @@ for scale in [1, 2] {
         .foregroundColor: ink,
     ]
     let size = instruction.size(withAttributes: style)
-    instruction.draw(at: NSPoint(x: (canvas.width - size.width) / 2, y: 21), withAttributes: style)
+    // Keep the instruction above the icons, clear of Finder's optional path bar.
+    instruction.draw(at: NSPoint(x: (canvas.width - size.width) / 2, y: 180), withAttributes: style)
     NSGraphicsContext.restoreGraphicsState()
 
     let rep = NSBitmapImageRep(cgImage: bitmap.makeImage()!)

@@ -137,7 +137,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         if super::gate(ui, cx, v, "Query results") {
             return;
         }
-        super::pending(ui, cx, "Queries run on the finished analysis", "Write one now; Run becomes available as soon as retained sizes are worked out.");
+        match v.stopped() {
+            Some((title, why)) => super::waiting(ui, cx, title, &why),
+            None => super::pending(ui, cx, "Queries run on the finished analysis", "Write one now; Run becomes available as soon as retained sizes are worked out."),
+        }
         return;
     };
     match answer {

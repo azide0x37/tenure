@@ -30,6 +30,23 @@ Added (marked "Tenure addition" in the source)
   outgoing references, and decoded String/char[]/byte[] text, without a HeapQL table scan.
 - `storage::set_resource_directory`: lets the host keep the cross-process memory admission
   records in its own cache instead of the per-user HeapLens directory.
+- `storage::admission_headroom` (memory still admissible now) and the hidden
+  `storage::override_memory_limits` (tests only), so the host can release loaded results
+  before a refusal.
+- In tenure.rs: `class_objects`, `dominator_parent_of` and `accumulation_point`, so the host
+  can hide holder classes a converter added.
+
+Windows fixes (marked "Tenure:" in the source; see README.md for why)
+- src/indexed/resource_lease.rs: a lease file carries its reservation in its name
+  (`lease-<16 hex digits>-<random>`) so other processes never read a file another handle has
+  locked (LockFileEx is mandatory on Windows, error 33); the scan tolerates leases it cannot
+  open or remove; a lease is unlocked and closed before its file is removed; the refusal
+  message no longer names HeapLens or dump editors.
+- src/indexed/structural_cache.rs: phase files are closed and unmapped before the staging
+  directory is renamed into place, then reopened from the published entry; the rename is
+  retried briefly on Windows.
+- src/indexed/disk_edges.rs: a sorted run's writer is closed before the run is promoted
+  (which may merge and delete it).
 
 Small edits
 - `RecordCounts::observe` is `pub(crate)` (used by estimate.rs); module declarations for the

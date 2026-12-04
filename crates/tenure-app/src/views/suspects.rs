@@ -19,12 +19,15 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut ViewState) {
     }
     let report = v.report.expect("gated");
     if !report.retained_ready {
-        super::pending(
-            ui,
-            cx,
-            "Looking for suspects",
-            "Suspects are found once Tenure knows what each object keeps alive. The Histogram already lists every class by the memory its objects take up themselves.",
-        );
+        match v.stopped() {
+            Some((title, why)) => super::waiting(ui, cx, title, &why),
+            None => super::pending(
+                ui,
+                cx,
+                "Looking for suspects",
+                "Suspects are found once Tenure knows what each object keeps alive. The Histogram already lists every class by the memory its objects take up themselves.",
+            ),
+        }
         ui.vertical_centered(|ui| {
             if button(ui, cx, "Open Histogram", ButtonKind::Quiet).clicked() {
                 cx.actions.push(Action::ShowTab(HISTOGRAM));
@@ -37,11 +40,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut ViewState) {
     if report.suspects.is_empty() {
         super::waiting(ui, cx, "Nothing stands out", "No single object or class keeps an unusual share of the heap alive. If memory still ran out, the heap may simply be too small for the load; the Histogram shows where it went.");
     } else {
-        let total: u64 = report.suspects.iter().map(|s| s.retained).sum();
+        // Suspects overlap (a list, the array inside it and the class that holds the list all
+        // keep the same bytes alive), so their shares are never added up.
+        let largest = report.suspects.iter().map(|s| s.retained).max().unwrap_or(0);
         let lead = if report.suspects.len() == 1 {
-            format!("One suspect keeps {} of the heap alive.", fmt::percent(total, heap))
+            format!("One suspect keeps {} of the heap alive.", fmt::percent(largest, heap))
         } else {
-            format!("{} suspects together keep {} of the heap alive.", report.suspects.len(), fmt::percent(total.min(heap), heap))
+            format!("{} suspects. The largest keeps {} of the heap alive.", report.suspects.len(), fmt::percent(largest, heap))
         };
         label(ui, &lead, Type::Title, pal.text);
         for (i, s) in report.suspects.iter().enumerate() {

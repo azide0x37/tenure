@@ -34,6 +34,8 @@ pub fn state_word(state: &str) -> &str {
         "P" => "Parked",
         "S" => "Suspended",
         "Z" => "Ended",
+        // Native threads the VM lists without a Java state.
+        "" => "Unknown",
         other => other,
     }
 }

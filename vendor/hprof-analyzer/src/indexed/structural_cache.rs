@@ -139,6 +139,14 @@ fn read(
         let _timer = super::stage_timer::StageTimer::start("index.component_verification");
         validate(directory, mapping.len(), key, cancel)?;
     }
+    open(directory, mapping, cancel)
+}
+/// Map an entry whose files were verified. Tenure: split out of `read`, see `load`.
+fn open(
+    directory: &Path,
+    mapping: Arc<memmap2::Mmap>,
+    cancel: &AtomicBool,
+) -> Result<(Phase1Result, Phase2Result)> {
     let _load_timer = super::stage_timer::StageTimer::start("index.mapped_load_and_validation");
     let input_bytes = mapping.len();
     let mut phase1 = super::cache_format::read(directory, mapping, cancel)?;
@@ -247,10 +255,20 @@ pub(crate) fn load(
     // Validate the newly written files before making them a reusable entry.
     validate(stage.path(), mapping.len(), &key, cancel)?;
     super::disk_edges::check(cancel)?;
-    match std::fs::rename(stage.path(), &directory) {
+    // Tenure: Windows refuses to rename a directory while any file below it is open or
+    // mapped, and the phases map the staged columns. Release them (and their resource
+    // lease) first, publish, then map the published entry; the files were verified just above.
+    drop(phase1);
+    drop(phase2);
+    match publish(stage.path(), &directory) {
         Ok(()) => {
             #[cfg(unix)]
             File::open(root)?.sync_all()?;
+            let (mut phase1, phase2) = open(&directory, mapping, cancel)?;
+            // As for a reused entry: the persisted metadata carries no histogram.
+            phase1.class_histogram = super::parse_metadata::shallow_histogram_cancellable(&phase1.node_store,
+                &mut || cancel.load(std::sync::atomic::Ordering::Relaxed))?;
+            super::disk_edges::check(cancel)?;
             Ok((
                 phase1,
                 phase2,
@@ -279,4 +297,26 @@ pub(crate) fn load(
             }
         }
     }
+}
+
+/// Tenure: the publishing rename. On Windows a freshly written file is often still open in an
+/// antivirus or indexing service for a moment, which makes the rename fail with "access
+/// denied"; retry for a few seconds before giving up. Elsewhere this is a plain rename.
+fn publish(stage: &Path, directory: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut attempt = 0u64;
+        loop {
+            match std::fs::rename(stage, directory) {
+                Ok(()) => return Ok(()),
+                Err(error) if directory.exists() || attempt >= 20 => return Err(error),
+                Err(_) => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(25 * attempt));
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    std::fs::rename(stage, directory)
 }

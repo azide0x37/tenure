@@ -21,19 +21,20 @@ fi
 # The flags live in .cargo/config.toml, so this is the same build (and the same cache) as a
 # plain `cargo build --target`. No link timestamp: the same sources in the same place give the
 # same bytes (source paths do appear in panic messages).
-cargo build --release -p tenure-app --target "$TARGET"
+mkdir -p dist
+uv run --no-project python scripts/notices.py "$TARGET" dist/THIRD-PARTY-NOTICES.txt
+TENURE_WINDOWS_NOTICES="$PWD/dist/THIRD-PARTY-NOTICES.txt" cargo build --locked --release -p tenure-app --target "$TARGET"
 
-version=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="tenure-app"))')
+version=$(cargo metadata --locked --format-version 1 --no-deps | uv run --no-project python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="tenure-app"))')
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-mkdir -p dist
 cp "target/$TARGET/release/tenure.exe" dist/Tenure.exe
 cp dist/Tenure.exe "$stage/Tenure.exe"
 sed "s/@VERSION@/$version/" scripts/README-windows.txt | sed 's/$/\r/' > "$stage/README.txt"
-python3 scripts/notices.py "$TARGET" "$stage/THIRD-PARTY-NOTICES.txt"
+cp dist/THIRD-PARTY-NOTICES.txt "$stage/THIRD-PARTY-NOTICES.txt"
 
 # Fixed timestamps and order in the zip, so the archive is as reproducible as the exe.
-python3 - "$stage" dist/Tenure-win64.zip <<'EOF'
+uv run --no-project python - "$stage" dist/Tenure-win64.zip <<'EOF'
 import os, sys, zipfile
 stage, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -45,5 +46,5 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.writestr(info, f.read())
 EOF
 
-python3 scripts/verify_pe.py dist/Tenure.exe
+uv run --no-project python scripts/verify_pe.py dist/Tenure.exe dist/THIRD-PARTY-NOTICES.txt
 /bin/ls -l dist/Tenure.exe dist/Tenure-win64.zip

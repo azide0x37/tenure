@@ -7,6 +7,10 @@ use std::{
 };
 pub use super::resource_lease::ResourceError;
 pub use super::resource_lease::set_directory as set_resource_directory; // Tenure addition
+// Tenure addition: lets the host release results it keeps loaded before a refusal.
+pub use super::resource_lease::{admission_ceiling, admission_headroom, admission_room, Room};
+#[doc(hidden)] // Tenure addition, for tests of admission refusals.
+pub use super::resource_lease::override_memory_limits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StorageMode {

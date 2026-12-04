@@ -37,4 +37,5 @@ pub use convert::{convert, Conversion, ConvertRequest, Observer};
 pub use error::{CaptureError, Result};
 pub use input::Input;
 pub use probe::probe;
+pub use probe::probe_all;
 pub use sniff::{sniff, SigKind, Signature};

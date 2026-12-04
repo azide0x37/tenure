@@ -6,9 +6,17 @@
 //! are running or still loaded are never touched — their files are mapped and being read.
 //! Anything else in the cache directory (the analyzer's admission records, files another part
 //! of Tenure keeps there) is left alone.
+//!
+//! A run directory in use is claimed: [`claim`] keeps a locked `.in-use` file in it for as
+//! long as the run or its loaded result lives, so pruning skips it even when the run belongs
+//! to another Tenure process. The lock is the operating system's, so a crashed process leaves
+//! nothing claimed. Unclaimed directories are first renamed aside (`<name>.deleting`) and only
+//! then deleted: Windows refuses that rename while a file below is open (an antivirus scan,
+//! say), so such a directory is skipped whole instead of being half deleted. Whatever could not
+//! be deleted after the rename is retried by the next prune.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -34,8 +42,69 @@ pub fn is_run_dir_name(name: &str) -> bool {
     well_formed(parts.next(), 'i') && well_formed(parts.next(), 'r') && well_formed(parts.next(), 'j') && parts.next().is_none()
 }
 
+/// Suffix of a run directory that is being deleted.
+const DELETING: &str = ".deleting";
+/// The claim file inside a run directory in use.
+const IN_USE: &str = ".in-use";
+
+/// A run directory in use; see [`claim`]. Dropping it releases the directory (and removes it
+/// if nothing but the claim was ever written there).
+#[derive(Debug)]
+pub struct Claim {
+    file: Option<File>,
+    dir: PathBuf,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // Close (and so unlock) before deleting: Windows keeps a deleted file that is still open.
+        drop(self.file.take());
+        let _ = fs::remove_file(self.dir.join(IN_USE));
+        let _ = fs::remove_dir(&self.dir);
+    }
+}
+
+/// Create `dir` if needed and mark it in use until the returned claim is dropped. Fails with
+/// `ResourceBusy` if another claim (this process or another) holds it.
+pub fn claim(dir: &Path) -> io::Result<Claim> {
+    fs::create_dir_all(dir)?;
+    let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(IN_USE))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Claim { file: Some(file), dir: dir.to_path_buf() }),
+        Err(TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::ResourceBusy, format!("{} is in use by another Tenure", dir.display()))),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// True if a claim holds `dir`. Only tries the lock; never reads the file (on Windows the
+/// lock is mandatory and a read would fail).
+fn claimed(dir: &Path) -> bool {
+    match File::options().read(true).write(true).open(dir.join(IN_USE)) {
+        Ok(file) => matches!(file.try_lock(), Err(TryLockError::WouldBlock)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        // Present but not openable: being deleted, or unreadable. Leave the directory alone.
+        Err(_) => true,
+    }
+}
+
+/// The highest job number among the run directories in `cache_dir` (0 if none), so a new
+/// engine numbers its runs past directories an earlier session or another process left.
+pub fn highest_job(cache_dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(cache_dir) else { return 0 };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let name = name.strip_suffix(DELETING).unwrap_or(&name).to_string();
+            is_run_dir_name(&name).then(|| name.rsplit_once("-j")?.1.parse::<u64>().ok()).flatten()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 /// Remove least recently used run directories until the rest fit in `cap_bytes`.
-/// `protected` holds the directories of runs that are running or loaded.
+/// `protected` holds the directories of runs that are running or loaded. A directory that
+/// cannot be removed (in use) is skipped, never an error.
 pub fn prune(cache_dir: &Path, cap_bytes: u64, protected: &HashSet<PathBuf>) -> io::Result<Pruned> {
     let entries = match fs::read_dir(cache_dir) {
         Ok(entries) => entries,
@@ -46,7 +115,16 @@ pub fn prune(cache_dir: &Path, cap_bytes: u64, protected: &HashSet<PathBuf>) -> 
     for entry in entries.flatten() {
         let path = entry.path();
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        if !is_dir || !entry.file_name().to_str().is_some_and(is_run_dir_name) {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|_| is_dir) else { continue };
+        if name.strip_suffix(DELETING).is_some_and(is_run_dir_name) {
+            // Left over from an earlier prune that could not finish.
+            if let Err(e) = fs::remove_dir_all(&path) {
+                log::debug!("Cached run {} still cannot be removed: {e}", path.display());
+            }
+            continue;
+        }
+        if !is_run_dir_name(name) {
             continue;
         }
         let (bytes, used) = usage(&path);
@@ -59,17 +137,25 @@ pub fn prune(cache_dir: &Path, cap_bytes: u64, protected: &HashSet<PathBuf>) -> 
         if total <= cap_bytes {
             break;
         }
-        if protected.contains(&path) {
+        if protected.contains(&path) || claimed(&path) {
             continue;
         }
-        match fs::remove_dir_all(&path) {
+        let mut aside = path.clone().into_os_string();
+        aside.push(DELETING);
+        let aside = PathBuf::from(aside);
+        if let Err(e) = fs::rename(&path, &aside) {
+            // In use (Windows), or gone already. Try again next time.
+            log::info!("Cached run {} is in use; keeping it for now ({e})", path.display());
+            continue;
+        }
+        // Renamed aside, so it no longer counts as a run whether or not every file goes now.
+        total = total.saturating_sub(bytes);
+        match fs::remove_dir_all(&aside) {
             Ok(()) => {
-                total = total.saturating_sub(bytes);
                 pruned.freed_bytes += bytes;
                 pruned.removed.push(path);
             }
-            // A file still open elsewhere (Windows refuses to delete it). Try again next time.
-            Err(e) => log::warn!("Could not remove cached run {}: {e}", path.display()),
+            Err(e) => log::warn!("Could not remove cached run {} yet: {e}", aside.display()),
         }
     }
     pruned.remaining_bytes = total;
@@ -123,9 +209,23 @@ mod tests {
         let when = SystemTime::now() - Duration::from_secs(age_secs);
         fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
         for d in [dir.join("index"), dir.clone()] {
-            fs::File::open(&d).ok().and_then(|f| f.set_modified(when).ok());
+            open_dir(&d).ok().and_then(|f| f.set_modified(when).ok());
         }
         dir
+    }
+
+    #[cfg(not(windows))]
+    fn open_dir(dir: &Path) -> io::Result<fs::File> {
+        fs::File::open(dir)
+    }
+
+    /// A directory handle that may set times: Windows needs backup semantics to open one.
+    #[cfg(windows)]
+    fn open_dir(dir: &Path) -> io::Result<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        fs::OpenOptions::new().access_mode(FILE_WRITE_ATTRIBUTES).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)
     }
 
     #[test]
@@ -157,5 +257,47 @@ mod tests {
         assert!(prune(root.path(), 150 * 1024, &HashSet::new()).unwrap().removed.is_empty());
         // A missing cache directory is not an error.
         assert_eq!(prune(&root.path().join("absent"), 0, &HashSet::new()).unwrap(), Pruned::default());
+    }
+
+    /// A directory whose files cannot all be deleted is set aside, does not fail the prune,
+    /// and goes on a later prune.
+    #[cfg(unix)]
+    #[test]
+    fn a_run_that_cannot_be_deleted_yet_is_retried_later() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let stuck = run(root.path(), "i1-r1-j1", 64 * 1024, 100);
+        let locked = stuck.join("index");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        let pruned = prune(root.path(), 0, &HashSet::new()).unwrap();
+        assert!(pruned.removed.is_empty() && !stuck.exists());
+        let aside = root.path().join("i1-r1-j1.deleting");
+        assert!(aside.exists());
+        fs::set_permissions(aside.join("index"), fs::Permissions::from_mode(0o700)).unwrap();
+        prune(root.path(), 0, &HashSet::new()).unwrap();
+        assert!(!aside.exists());
+    }
+
+    /// A claimed run (running or loaded, here or in another process) is skipped whole, even
+    /// when nobody listed it as protected; released, it goes like any other.
+    #[test]
+    fn a_claimed_run_is_skipped_until_released() {
+        let root = tempfile::tempdir().unwrap();
+        let busy = run(root.path(), "i1-r1-j1", 64 * 1024, 100);
+        let other = run(root.path(), "i2-r1-j7", 64 * 1024, 50);
+        let claim = claim(&busy).unwrap();
+        assert_eq!(super::claim(&busy).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        let pruned = prune(root.path(), 0, &HashSet::new()).unwrap();
+        assert_eq!(pruned.removed, vec![other.clone()]);
+        assert!(busy.join("index").join("data.bin").exists(), "a run in use must not be touched");
+        assert_eq!(highest_job(root.path()), 1);
+        drop(claim);
+        assert!(!busy.join(IN_USE).exists() && busy.exists(), "release keeps what the run wrote");
+        assert_eq!(prune(root.path(), 0, &HashSet::new()).unwrap().removed, vec![busy.clone()]);
+        // A claim on a directory that gets nothing else is cleaned up with it.
+        let empty = root.path().join("i3-r1-j9");
+        drop(super::claim(&empty).unwrap());
+        assert!(!empty.exists());
+        assert_eq!(highest_job(root.path()), 0);
     }
 }

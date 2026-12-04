@@ -20,6 +20,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/tenure.ico");
     println!("cargo:rerun-if-env-changed=TENURE_MINGW_LIBS");
+    println!("cargo:rerun-if-env-changed=TENURE_WINDOWS_NOTICES");
     let target = env::var("TARGET").unwrap_or_default();
     if !target.contains("-windows-") {
         return;
@@ -72,6 +73,11 @@ fn resources() -> Vec<(u32, u32, Vec<u8>)> {
         group.extend_from_slice(&(id as u16).to_le_bytes());
     }
     out.push((RT_GROUP_ICON, 1, group));
+    if let Some(path) = env::var_os("TENURE_WINDOWS_NOTICES") {
+        println!("cargo:rerun-if-changed={}", Path::new(&path).display());
+        // RT_RCDATA resource 1 travels with the standalone executable.
+        out.push((10, 1, fs::read(path).expect("read Windows third-party notices")));
+    }
     out.push((RT_VERSION, 1, version_info()));
     out.push((RT_MANIFEST, 1, manifest().into_bytes()));
     out

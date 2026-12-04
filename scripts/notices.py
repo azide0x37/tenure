@@ -31,10 +31,9 @@ def licence_files(folder):
                 yield "fonts/" + name, os.path.join(fonts, name)
 
 
-def main():
-    target, out = sys.argv[1], sys.argv[2]
+def linked_packages(target):
     meta = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", target]))
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]))
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     workspace = set(meta["workspace_members"])
@@ -52,8 +51,15 @@ def main():
             if normal and not proc_macro:
                 stack.append(dep["pkg"])
 
-    third_party = sorted((packages[i] for i in linked if i not in workspace or packages[i]["name"] == "hprof-analyzer"),
-                         key=lambda p: (p["name"], p["version"]))
+    return {i: packages[i] for i in linked if i not in workspace or not packages[i]["name"].startswith("tenure-")}
+
+
+def main():
+    targets, out = sys.argv[1], sys.argv[2]
+    packages = {}
+    for target in targets.split(","):
+        packages.update(linked_packages(target))
+    third_party = sorted(packages.values(), key=lambda p: (p["name"], p["version"]))
     texts = {}  # licence text -> [crate names]
     rows, bare = [], []
     for p in third_party:

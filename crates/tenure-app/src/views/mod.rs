@@ -47,6 +47,23 @@ impl ViewCx<'_> {
         self.run.and_then(|r| r.report_job).filter(|_| self.report.is_some_and(|r| r.retained_ready))
     }
 
+    /// Set when the run ended with only part of a report on screen: a class list without
+    /// retained sizes, as when a dump is more than this computer can analyse in full, or the
+    /// run was cancelled halfway. Views that need retained sizes say so with this (a title and
+    /// the reason) instead of waiting for something that is not coming.
+    pub fn stopped(&self) -> Option<(&'static str, String)> {
+        let run = self.run?;
+        if self.report.is_none_or(|r| r.retained_ready) {
+            return None;
+        }
+        match run.state {
+            // The reason is the run's own message, shown whole above the tabs; not said twice.
+            RunState::Failed => Some(("Not available for this dump", "This needs to know what each object keeps in memory, and the analysis did not get that far. The note above says why; the Histogram shows what was read.".into())),
+            RunState::Cancelled => Some(("The analysis was cancelled", "It stopped before working out what each object keeps in memory. Analyze again to finish it.".into())),
+            _ => None,
+        }
+    }
+
     /// The whole heap, for shares.
     pub fn heap_size(&self) -> u64 {
         self.report.and_then(|r| r.totals.as_ref()).map(|t| t.total_heap_size).unwrap_or(0)

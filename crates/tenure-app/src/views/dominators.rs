@@ -55,12 +55,15 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         return;
     }
     let Some(job) = v.job() else {
-        super::pending(
-            ui,
-            cx,
-            "Working out what keeps what alive",
-            "The dominator tree is ready when retained sizes are. Meanwhile the Histogram lists every class by the memory its objects take up themselves.",
-        );
+        match v.stopped() {
+            Some((title, why)) => super::waiting(ui, cx, title, &why),
+            None => super::pending(
+                ui,
+                cx,
+                "Working out what keeps what alive",
+                "The dominator tree is ready when retained sizes are. Meanwhile the Histogram lists every class by the memory its objects take up themselves.",
+            ),
+        }
         return;
     };
     if state.job != Some(job) {

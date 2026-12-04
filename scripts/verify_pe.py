@@ -29,7 +29,7 @@ UCRT = re.compile(r"^api-ms-win-crt-[a-z]+-l1-1-0\.dll$")
 FORBIDDEN = re.compile(r"^(libgcc|libwinpthread|libstdc\+\+|libunwind|vcruntime|msvcp|ucrtbased|std-)", re.I)
 
 
-def main(path):
+def main(path, notices_path=None):
     data = open(path, "rb").read()
     problems = []
     pe = struct.unpack_from("<I", data, 0x3C)[0]
@@ -122,6 +122,10 @@ def main(path):
     for t in names:
         if t not in res:
             problems.append("no " + names[t])
+    if notices_path:
+        with open(notices_path, "rb") as notices:
+            if dict(res.get(10, [])).get(1) != notices.read():
+                problems.append("third-party notices missing or differ from the release copy")
     if 14 in res:
         group = res[14][0][1]
         count = struct.unpack_from("<H", group, 4)[0]
@@ -170,4 +174,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

@@ -128,7 +128,7 @@ fn check_with_csv(inputs: RunInputs, golden: &Path) -> (tenure_capture::Conversi
             expected.len()
         );
     }
-    assert_eq!(conversion.validation.bytes, expected.len() as u64);
+    assert_eq!(conversion.validation.bytes, expected.len());
     assert_eq!(conversion.validation.missing_roots, 0);
     eprintln!(
         "{}: {} bytes, identical to {}, {elapsed:.2} s",
@@ -290,4 +290,64 @@ fn ibm8_matches_workbench() {
         "Capture filenames agree on PID and time. 95 thread records. 85 type-checked thread roots, 278 stack frames and 14116 class loader links in HPROF. 284 frames have an unresolved or ambiguous declaring class."
     );
     assert!(c.evidence.iter().all(|e| e.tone == Tone::Good));
+}
+
+/// The constructed big-endian cores of `work/revision-test/fixtures` (`fixtures.py`): an AIX
+/// process core and z/OS DR2 pages plain, RDW-wrapped and variable-blocked, each holding a
+/// J9RAS, a DDR subset and an `int[]` that straddles two non-adjacent pages. `check.hprof` in
+/// each folder is the workbench's export of the PHD with that core (`revision-test/companions.cjs`).
+#[test]
+fn constructed_cores_match_workbench() {
+    for variant in ["AIX", "zOS", "zOS-RDW", "zOS-VB"] {
+        let dir = format!("revision-test/fixtures/{variant}");
+        let (Some(phd), Some(core), Some(golden)) =
+            (member(&dir, ".phd"), member(&dir, ".dmp"), fixture(&format!("{dir}/check.hprof")))
+        else {
+            continue;
+        };
+        let inputs = RunInputs {
+            heap: phd,
+            heap_kind: DumpKind::Phd,
+            javacore: None,
+            snap: None,
+            core: companion(&core, 15, false),
+        };
+        let c = check(inputs, &golden);
+        let cov = c.coverage.as_ref().expect("recovery");
+        assert_eq!((cov.primitive_arrays, cov.primitive_bytes), (1, 12), "{variant}");
+        let card = &c.evidence[0];
+        assert_eq!(card.tone, Tone::Good, "{variant}: {}", card.detail);
+        eprintln!("{variant}: {}", card.detail);
+    }
+}
+
+/// `revision-test/companions.cjs`: a Snap slot holding XZ data warns with the detected format
+/// and leading bytes, and the conversion goes on.
+#[test]
+fn unreadable_snap_warns_with_diagnostic() {
+    let (Some((mut inputs, golden)), Some(wrong)) = (capture_inputs(), fixture("revision-test/fixtures/wrong.trc"))
+    else {
+        return;
+    };
+    inputs.snap = companion(&wrong, 0, false);
+    let c = check(inputs, &golden);
+    let card = c.evidence.iter().find(|e| e.title == "wrong.trc").unwrap();
+    assert_eq!(card.tone, Tone::Warning);
+    assert!(card.detail.contains("XZ") && card.detail.contains("first bytes"), "{}", card.detail);
+    assert!(c.snap.is_none());
+}
+
+/// Every companion of the capture set inside one ZIP or tar.gz, given as the heap dump alone.
+#[test]
+fn archived_capture_matches_workbench() {
+    let Some((_, golden)) = capture_inputs() else { return };
+    for archive in ["capture.zip", "capture.tar.gz"] {
+        let Some(path) = fixture(&format!("revision-test/fixtures/{archive}")) else { continue };
+        let inputs = RunInputs { heap: path, heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None };
+        let c = check(inputs, &golden);
+        assert_eq!(c.roots.thread_roots, 24, "{archive}");
+        assert_eq!(c.evidence[0].title, "Capture containers");
+        assert!(c.snap.is_some(), "{archive}");
+        eprintln!("{archive}: {}", c.evidence[0].detail);
+    }
 }

@@ -119,7 +119,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
             label(ui, &words, Type::Callout, pal.text_secondary);
         });
     });
-    if !retained {
+    if !retained && v.stopped().is_some() {
+        // Nothing more is coming (the note above the tabs says why): no ring, no "until then".
+        label(ui, "Retained sizes were not worked out for this dump. The list is ordered by shallow size: what each class's objects take up themselves.", Type::Callout, pal.text_secondary);
+    } else if !retained {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(12.0, 17.0), Sense::hover());
             widgets::spinner(ui.painter(), r.center(), 5.0, 1.6, ui.input(|i| i.time), pal.accent, Palette::fade(pal.text_tertiary, 0.25));
@@ -284,7 +287,12 @@ fn detail(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State, class: &str) 
     });
     ui.add_space(4.0);
     let Some(job) = v.job() else {
-        label(ui, "Individual instances can be listed once the analysis has finished working out what each object keeps alive.", Type::Callout, pal.text_secondary);
+        let note = if v.stopped().is_some() {
+            "Individual instances cannot be listed: the analysis did not get as far as the objects themselves."
+        } else {
+            "Individual instances can be listed once the analysis has finished working out what each object keeps alive."
+        };
+        label(ui, note, Type::Callout, pal.text_secondary);
         return;
     };
     let query = Query::Instances { class_name: class.to_string(), limit: 50 };

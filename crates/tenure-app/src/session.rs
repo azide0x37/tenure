@@ -75,6 +75,9 @@ pub struct Run {
     pub started: Instant,
     /// Companions arrived after this run finished, and re-running is not automatic.
     pub stale: bool,
+    /// The engine closed this result to make room for a newer one. Its summary stays on
+    /// screen; anything that has to be looked up needs the analysis run again.
+    pub released: bool,
 }
 
 impl Run {
@@ -131,6 +134,9 @@ pub struct Session {
     /// Instances that appeared since the last frame; the list acknowledges them.
     pub arrived: Vec<InstanceId>,
     pub demo: bool,
+    /// Set once the watcher has taken its first look at the folder: how many files were
+    /// already there. A file that appears after this is an arrival.
+    pub looked: Option<usize>,
     watcher: Option<Watcher>,
     engine: Engine,
     tx: Sender<Msg>,
@@ -179,6 +185,7 @@ impl Session {
             toasts: Vec::new(),
             arrived: Vec::new(),
             demo,
+            looked: None,
             watcher: None,
             engine,
             tx,
@@ -217,6 +224,7 @@ impl Session {
 
     fn start_watching(&mut self) {
         self.watcher = None; // stops the previous watcher before the next one starts
+        self.looked = None;
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         let config = WatchConfig { root: self.settings.watch_dir.clone(), depth: self.settings.watch_depth, ..WatchConfig::default() };
         self.watcher = Some(Watcher::start(config, move |event| {
@@ -236,7 +244,7 @@ impl Session {
         let mut events = Vec::new();
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Msg::Watch(WatchEvent::Watching { .. }) => {}
+                Msg::Watch(WatchEvent::Watching { existing, .. }) => self.looked = Some(existing),
                 Msg::Watch(WatchEvent::Copying { path, size }) => {
                     self.copying.insert(path, size);
                 }
@@ -314,6 +322,7 @@ impl Session {
                 error: None,
                 started: Instant::now(),
                 stale: false,
+                released: false,
             },
         );
     }
@@ -363,6 +372,14 @@ impl Session {
             }
             EngineEvent::Answer { ticket, answer, .. } => {
                 if let Some(key) = self.answers.tickets.remove(&ticket) {
+                    // The engine closes the least recently used result when a new analysis
+                    // would not fit beside it, and says so only when that result is asked a
+                    // question.
+                    if matches!(&answer, Answer::Error(message) if message.contains("no longer loaded")) {
+                        if let Some(run) = self.runs.values_mut().find(|r| r.report_job == Some(key.0) && r.state == RunState::Done) {
+                            run.released = true;
+                        }
+                    }
                     self.answers.asked.insert(key, Some(answer));
                 }
             }
@@ -496,6 +513,8 @@ impl Session {
             ("heapdump.20200803.174501.82225.0001.phd", DumpKind::Phd, None),
             ("javacore.20200803.174501.82225.0002.txt", DumpKind::Javacore, Some(oom)),
             ("Snap.20200803.174501.82225.0003.trc", DumpKind::Snap, None),
+            ("heapdump.20200803.141920.5120.0001.phd", DumpKind::Phd, None),
+            ("javacore.20200803.141920.5120.0002.txt", DumpKind::Javacore, Some(oom)),
             ("javacore.20200803.101333.4410.0001.txt", DumpKind::Javacore, Some("Dump Event \"gpf\" (00002000) received")),
         ];
         let mut events = Vec::new();

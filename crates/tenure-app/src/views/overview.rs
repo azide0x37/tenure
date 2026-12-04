@@ -85,7 +85,12 @@ fn retainers(ui: &mut Ui, cx: &mut Cx, v: &ViewCx) {
             return;
         };
         let retained = report.retained_ready;
-        label(ui, if retained { "Holding the most memory" } else { "Largest classes so far" }, Type::Headline, pal.text);
+        let title = match (retained, v.stopped().is_some()) {
+            (true, _) => "Holding the most memory",
+            (false, false) => "Largest classes so far",
+            (false, true) => "Largest classes by their own size",
+        };
+        label(ui, title, Type::Headline, pal.text);
         let size = |c: &tenure_core::report::ClassRow| if retained { c.retained.unwrap_or(c.shallow) } else { c.shallow };
         let mut rows: Vec<_> = report.histogram.iter().collect();
         rows.sort_by_key(|c| std::cmp::Reverse(size(c)));

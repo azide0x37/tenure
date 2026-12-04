@@ -615,7 +615,6 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
         write_hprof(&req, file, &mut |f| ticker.tick(f))?
     };
     drop(recovery);
-    drop(source_core);
 
     let validation = {
         let mut ticker = Ticker::start(&mut *observer, Stage::Check, "Checking HPROF structure")?;

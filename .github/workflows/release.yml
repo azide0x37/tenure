@@ -1,0 +1,103 @@
+name: Release builds
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Test capture readers, watcher and engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - run: cargo test --locked -p tenure-capture -p tenure-core -p tenure-engine -p tenure-watch -- --test-threads=1
+
+  windows:
+    name: Build Windows x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - run: rustup update stable --no-self-update
+      - run: bash scripts/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/Tenure.exe
+          if-no-files-found: error
+
+  windows-test:
+    name: Test Windows executable
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: app
+      - name: Run the packaged executable against its built-in capture
+        shell: pwsh
+        run: |
+          New-Item -ItemType File app/tenure.portable | Out-Null
+          $process = Start-Process .\app\Tenure.exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content .\app\TenureData\self-test.txt
+          if ($process.ExitCode -ne 0) { throw "Self-test exited with $($process.ExitCode)" }
+
+  mac-binary:
+    name: Build macOS (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            host: macos-15
+          - target: x86_64-apple-darwin
+            host: macos-15-intel
+    runs-on: ${{ matrix.host }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - run: cargo build --release --locked -p tenure-app --target ${{ matrix.target }}
+      - name: Run the native binary
+        run: target/${{ matrix.target }}/release/tenure --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tenure
+          if-no-files-found: error
+
+  mac-package:
+    name: Package and check universal Mac app
+    needs: mac-binary
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-apple-darwin'
+          path: binaries
+      - run: bash scripts/build-macos.sh binaries/aarch64-apple-darwin/tenure binaries/x86_64-apple-darwin/tenure
+      - name: Check the app inside the finished disk image
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/Tenure-macOS.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Tenure.app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Tenure"
+          codesign --verify --strict --all-architectures "$app"
+          test -s "$app/Contents/Resources/Tenure.icns"
+          test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          "$app/Contents/MacOS/Tenure" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/Tenure-macOS.dmg
+          if-no-files-found: error

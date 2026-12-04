@@ -4,20 +4,26 @@
 //! directly on the `EdgeStore` CSR format, avoiding the need for petgraph.
 //! After computing dominators, retained sizes are calculated bottom-up.
 
+use super::column::{Column, Spill, SpillDir, Work};
 use super::edge_store::EdgeStore;
 use super::node_store::NodeStore;
 pub use super::dominator_children::DominatorChildren;
 
 /// Result of dominator tree computation.
+///
+/// Tenure: the per-object columns are in memory or, when the computation was given a spill
+/// directory, in files there that stay mapped for as long as this result lives.
 pub struct DominatorResult {
     /// Retained size per node index.
-    pub retained_sizes: Vec<u64>,
+    pub(crate) retained_sizes: Column<u64>,
     /// Parent in dominator tree per node index. `u32::MAX` means no parent.
-    pub dominator_parent: Vec<u32>,
+    pub(crate) dominator_parent: Column<u32>,
     /// Children in dominator tree per node index.
-    pub dominator_children: DominatorChildren,
+    pub(crate) dominator_children: DominatorChildren,
     /// Total shallow size of unreachable nodes (not reachable from any GC root).
     pub unreachable_shallow_size: u64,
+    /// Declared last: the mappings above are dropped before their directory is removed.
+    pub(crate) spill: Option<SpillDir>,
 }
 
 /// Computes the dominator tree and retained sizes for a heap graph.
@@ -41,15 +47,27 @@ pub fn compute_dominators(
 
 /// Cooperative cancellation inside graph walks; no approximate/partial result is returned.
 pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStore,_gc_root_indices:&[u32],cancelled:&(impl Fn()->bool+Sync))->anyhow::Result<DominatorResult> {
+    compute_dominators_in(node_store,edge_store,cancelled,None)
+}
+
+/// Tenure: as [`compute_dominators_cancellable`]. With `spill_dir`, every array that has one
+/// entry per object (the working arrays here and the columns of the result) is a file in that
+/// directory, mapped shared, instead of anonymous memory: the system can write its pages out
+/// and read them back, so the computation is no longer bounded by free memory, only slowed
+/// when its working set does not fit. The directory is created here and removed with the result.
+pub fn compute_dominators_in(node_store:&NodeStore,edge_store:&EdgeStore,cancelled:&(impl Fn()->bool+Sync),spill_dir:Option<&std::path::Path>)->anyhow::Result<DominatorResult> {
     let check=||->anyhow::Result<()>{anyhow::ensure!(!cancelled(),"Analysis cancelled");Ok(())};check()?;
     let n = node_store.len();
+    let spill_owner = match spill_dir { Some(dir) => Some(SpillDir::create(dir)?), None => None };
+    let spill: Spill<'_> = spill_owner.as_ref().map(|dir| dir.path());
 
     if n == 0 {
         return Ok(DominatorResult {
-            retained_sizes: Vec::new(),
-            dominator_parent: Vec::new(),
+            retained_sizes: Vec::new().into(),
+            dominator_parent: Vec::new().into(),
             dominator_children: DominatorChildren::empty(0),
             unreachable_shallow_size: 0,
+            spill: spill_owner,
         });
     }
 
@@ -60,10 +78,15 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
 
     // DFS numbering
     let dfs_timer = super::stage_timer::StageTimer::start("dominators.dfs");
-    let mut semi: Vec<u32> = vec![0; n];       // semi[v] = DFS number of semidominator of v
-    let mut vertex: Vec<u32> = vec![0; n];     // vertex[i] = node with DFS number i
-    let mut parent: Vec<u32> = vec![u32::MAX; n]; // DFS tree parent
-    let mut dfnum: Vec<u32> = vec![u32::MAX; n];  // DFS number of each node
+    // Slices are taken once: indexing a `Work` would re-derive its slice on every access.
+    let mut semi_work = Work::filled(n, 0u32, spill, "semi")?;       // semi[v] = DFS number of semidominator of v
+    let mut vertex_work = Work::filled(n, 0u32, spill, "vertex")?;   // vertex[i] = node with DFS number i
+    let mut parent_work = Work::filled(n, u32::MAX, spill, "parent")?; // DFS tree parent
+    let mut dfnum_work = Work::filled(n, u32::MAX, spill, "dfnum")?;  // DFS number of each node
+    let semi: &mut [u32] = &mut semi_work;
+    let vertex: &mut [u32] = &mut vertex_work;
+    let parent: &mut [u32] = &mut parent_work;
+    let dfnum: &mut [u32] = &mut dfnum_work;
     let mut dfs_count: u32 = 0;
 
     // Iterative DFS to avoid stack overflow on deep graphs
@@ -107,23 +130,30 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
             .into_par_iter()
             .map(|i|->anyhow::Result<u64> {if i%4096==0 {check()?;}Ok(node_store.shallow_at(i as u32))})
             .try_reduce(||0,|left,right|Ok(left+right))?;
-        let mut retained_sizes = vec![0; n];
+        let mut retained_sizes = Work::filled(n, 0u64, spill, "retained")?;
         retained_sizes[0] = node_store.shallow_at(0);
-        let mut dominator_parent = vec![root; n];
+        let mut dominator_parent = Work::filled(n, root, spill, "idom")?;
         dominator_parent[0] = u32::MAX;
-        let dominator_children = DominatorChildren::cancellable(&dominator_parent,cancelled)?;
+        let dominator_children = DominatorChildren::cancellable_in(&dominator_parent,cancelled,spill)?;
         check()?;return Ok(DominatorResult {
-            retained_sizes,
-            dominator_parent,
+            retained_sizes: retained_sizes.freeze()?,
+            dominator_parent: dominator_parent.freeze()?,
             dominator_children,
             unreachable_shallow_size,
+            spill: spill_owner,
         });
     }
 
     // Union-Find with path compression for ancestor queries
     let lt_timer = super::stage_timer::StageTimer::start("dominators.lt_kernel");
-    let mut ancestor: Vec<u32> = vec![u32::MAX; n]; // ancestor in the forest
-    let mut label: Vec<u32> = (0..n as u32).collect();   // label[v] = node with min semi on path
+    let mut ancestor_work = Work::filled(n, u32::MAX, spill, "ancestor")?; // ancestor in the forest
+    let mut label_work = Work::filled(n, 0u32, spill, "label")?;   // label[v] = node with min semi on path
+    let ancestor: &mut [u32] = &mut ancestor_work;
+    let label: &mut [u32] = &mut label_work;
+    for (node, slot) in label.iter_mut().enumerate() {
+        if node%65536==0 {check()?;}
+        *slot = node as u32;
+    }
 
     // Implicit link: ancestor[w] = v means v is w's ancestor in the forest
     fn compress(v: u32, ancestor: &mut [u32], semi: &[u32], label: &mut [u32], stack: &mut Vec<u32>,cancelled:&impl Fn()->bool)->anyhow::Result<()> {
@@ -158,10 +188,13 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
     // Buckets: bucket[v] = set of nodes whose semidominator is v
     // Each non-root node enters exactly one bucket, so two flat link columns
     // suffice instead of n vectors and their individually allocated contents.
-    let mut bucket_head = vec![u32::MAX; n];
-    let mut bucket_next = vec![u32::MAX; n];
+    let mut bucket_head_work = Work::filled(n, u32::MAX, spill, "bucket-head")?;
+    let mut bucket_next_work = Work::filled(n, u32::MAX, spill, "bucket-next")?;
     let mut scratch = Vec::new();
-    let mut idom: Vec<u32> = vec![u32::MAX; n];
+    let mut idom_work = Work::filled(n, u32::MAX, spill, "idom")?;
+    let bucket_head: &mut [u32] = &mut bucket_head_work;
+    let bucket_next: &mut [u32] = &mut bucket_next_work;
+    let idom: &mut [u32] = &mut idom_work;
 
     // Process nodes in reverse DFS order (skip root at DFS number 0)
     for i in (1..reachable).rev() {
@@ -172,7 +205,7 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
         for &v in edge_store.reverse_neighbors(w) {
             check()?;
             if (v as usize) < n && dfnum[v as usize] != u32::MAX {
-                let u = eval(v, &mut ancestor, &semi, &mut label, &mut scratch,cancelled)?;
+                let u = eval(v, ancestor, semi, label, &mut scratch,cancelled)?;
                 if semi[u as usize] < semi[w as usize] {
                     semi[w as usize] = semi[u as usize];
                 }
@@ -193,7 +226,7 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
             check()?;
             let v = bucket_head[p as usize];
             bucket_head[p as usize] = bucket_next[v as usize];
-            let u = eval(v, &mut ancestor, &semi, &mut label, &mut scratch,cancelled)?;
+            let u = eval(v, ancestor, semi, label, &mut scratch,cancelled)?;
             if semi[u as usize] < semi[v as usize] {
                 idom[v as usize] = u;
             } else {
@@ -220,14 +253,16 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
     // --- Build dominator tree structure ---
 
     // Reuse idom, release LT-only arrays before allocating the final child index.
-    let mut dominator_parent = idom;
-    drop(semi);
-    drop(parent);
-    drop(ancestor);
-    drop(label);
-    drop(bucket_head);
-    drop(bucket_next);
+    // Dropping a file-backed array unmaps it and deletes its file.
+    let mut dominator_parent_work = idom_work;
+    drop(semi_work);
+    drop(parent_work);
+    drop(ancestor_work);
+    drop(label_work);
+    drop(bucket_head_work);
+    drop(bucket_next_work);
     drop(scratch);
+    let dominator_parent: &mut [u32] = &mut dominator_parent_work;
 
     for i in 0..n {
         if i%4096==0 {check()?;}
@@ -240,7 +275,7 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
             dominator_parent[i] = root;
         }
     }
-    let dominator_children = DominatorChildren::cancellable(&dominator_parent,cancelled)?;
+    let dominator_children = DominatorChildren::cancellable_in(dominator_parent,cancelled,spill)?;
     drop(children_timer);
     let _retained_timer = super::stage_timer::StageTimer::start("dominators.retained_sizes");
 
@@ -248,7 +283,8 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
 
     // Initialize retained sizes from shallow sizes using rayon parallel collect
     use rayon::prelude::*;
-    let mut retained_sizes = vec![0u64;n];
+    let mut retained_work = Work::filled(n, 0u64, spill, "retained")?;
+    let retained_sizes: &mut [u64] = &mut retained_work;
     retained_sizes.par_chunks_mut(4096).enumerate().try_for_each(|(chunk,rows)|->anyhow::Result<()>{
         check()?;for (offset,row) in rows.iter_mut().enumerate(){*row=node_store.shallow_at((chunk*4096+offset)as u32);}Ok(())
     })?;
@@ -277,11 +313,15 @@ pub fn compute_dominators_cancellable(node_store:&NodeStore,edge_store:&EdgeStor
         }
     }
 
-    check()?;Ok(DominatorResult {
-        retained_sizes,
-        dominator_parent,
+    check()?;
+    drop(vertex_work);
+    drop(dfnum_work);
+    Ok(DominatorResult {
+        retained_sizes: retained_work.freeze()?,
+        dominator_parent: dominator_parent_work.freeze()?,
         dominator_children,
         unreachable_shallow_size,
+        spill: spill_owner,
     })
 }
 
@@ -348,7 +388,28 @@ mod tests {
         }
         let es = eb.build(node_count);
 
-        compute_dominators(&ns, &es, gc_roots)
+        let in_memory = compute_dominators(&ns, &es, gc_roots);
+        // Tenure: every eighth graph is also computed with its arrays in files, which must
+        // change nothing but where the bytes live and must leave nothing behind.
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        if CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8 == 0 {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path().join("work");
+            let spilled = compute_dominators_in(&ns, &es, &|| false, Some(&dir)).unwrap();
+            assert_eq!(spilled.dominator_parent, in_memory.dominator_parent);
+            assert_eq!(spilled.retained_sizes, in_memory.retained_sizes);
+            assert_eq!(spilled.unreachable_shallow_size, in_memory.unreachable_shallow_size);
+            for node in 0..node_count {
+                assert_eq!(spilled.dominator_children[node], in_memory.dominator_children[node]);
+            }
+            let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            left.sort();
+            // Only the columns of the result remain while it is alive (none for an empty one).
+            assert!(left.iter().all(|name| ["children-offsets.work", "children-targets.work", "idom.work", "retained.work"].contains(&name.as_str())), "{left:?}");
+            drop(spilled);
+            assert!(!dir.exists());
+        }
+        in_memory
     }
 
     /// Deliberately simple fixed-point oracle for small test graphs. It shares

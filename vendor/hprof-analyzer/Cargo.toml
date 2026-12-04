@@ -25,6 +25,10 @@ serde_json = "1.0"
 tempfile = "3.10"
 rayon = "1.10"
 
+# Tenure: reserving the blocks of the dominator pass's working files (`indexed::column`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = "3.10"
 env_logger = { version = "0.11", default-features = false }

@@ -7,19 +7,19 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+#[path = "../../../test-support/fixtures.rs"]
+mod fixtures;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use tenure_capture::validate::validate_hprof;
-use tenure_capture::Input;
+use tenure_capture::{convert, ConvertRequest, Input, Observer};
 use tenure_core::instance::InstanceId;
 use tenure_core::report::{ObjectRow, RunReport};
 use tenure_core::{DumpKind, JobId, RunInputs, RunOptions, RunRequest, Stage};
 use tenure_engine::{Answer, Engine, EngineConfig, EngineEvent, Query, DEFAULT_CACHE_CAP_BYTES};
-
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
 
 fn fixture(name: &str) -> Option<PathBuf> {
     let path = fixtures::root().join("browser-test").join(name);
@@ -40,10 +40,23 @@ fn request(path: &Path, instance: u64) -> RunRequest {
     }
 }
 
+/// A PHD from `work/`, beside the browser fixtures.
+fn phd(name: &str) -> Option<PathBuf> {
+    let path = fixtures::root().join(name);
+    if path.is_file() {
+        Some(path)
+    } else {
+        eprintln!("note: {} is not present; skipping", path.display());
+        None
+    }
+}
+
 struct Harness {
     engine: Arc<Engine>,
     events: Receiver<EngineEvent>,
     cache: tempfile::TempDir,
+    /// The engine's cache folder: `cache`, or another harness's when shared.
+    dir: PathBuf,
 }
 
 /// Start a real engine. `memory` overrides physical RAM (a tiny value forces the disk index);
@@ -55,9 +68,15 @@ fn start(memory: Option<u64>, cap: u64, on_event: impl Fn(&Engine, &EngineEvent)
 }
 
 fn start_in(cache: tempfile::TempDir, memory: Option<u64>, cap: u64, on_event: impl Fn(&Engine, &EngineEvent) + Send + Sync + 'static) -> Harness {
+    let dir = cache.path().to_path_buf();
+    start_at(cache, dir, memory, cap, on_event)
+}
+
+/// An engine whose cache folder is `dir` (`cache` only lives as long as the harness).
+fn start_at(cache: tempfile::TempDir, dir: PathBuf, memory: Option<u64>, cap: u64, on_event: impl Fn(&Engine, &EngineEvent) + Send + Sync + 'static) -> Harness {
     let (tx, events) = channel();
     let slot: Arc<OnceLock<Arc<Engine>>> = Arc::new(OnceLock::new());
-    let config = EngineConfig { cache_dir: cache.path().to_path_buf(), demo: false, physical_memory_bytes: memory, cache_cap_bytes: cap };
+    let config = EngineConfig { cache_dir: dir.clone(), demo: false, physical_memory_bytes: memory, cache_cap_bytes: cap };
     let engine = {
         let slot = slot.clone();
         Arc::new(Engine::start(config, move |event| {
@@ -68,7 +87,7 @@ fn start_in(cache: tempfile::TempDir, memory: Option<u64>, cap: u64, on_event: i
         }))
     };
     let _ = slot.set(engine.clone());
-    Harness { engine, events, cache }
+    Harness { engine, events, cache, dir }
 }
 
 #[derive(Default)]
@@ -84,8 +103,12 @@ struct Finished {
 
 impl Harness {
     fn run(&self, path: &Path, instance: u64) -> Finished {
+        self.run_request(request(path, instance))
+    }
+
+    fn run_request(&self, request: RunRequest) -> Finished {
         let started = Instant::now();
-        let job = self.engine.submit(request(path, instance));
+        let job = self.engine.submit(request);
         let mut out = Finished { job: Some(job), ..Default::default() };
         loop {
             match self.events.recv_timeout(Duration::from_secs(600)).expect("engine event") {
@@ -125,6 +148,12 @@ impl Harness {
         }
     }
 
+    /// The result is loaded and answers (a one-row HeapQL page; works for any heap).
+    fn answers(&self, job: JobId) -> bool {
+        let query = Query::HeapQl { text: "SELECT class_name FROM class_histogram".into(), page: 0, page_size: 1 };
+        matches!(self.ask(job, query), Answer::Table(table) if table.total_rows > 0)
+    }
+
     fn objects(&self, job: JobId, query: Query) -> Vec<ObjectRow> {
         match self.ask(job, query.clone()) {
             Answer::Objects(rows) => rows,
@@ -134,7 +163,7 @@ impl Harness {
 
     /// Run directories currently in the cache.
     fn run_dirs(&self) -> Vec<PathBuf> {
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(self.cache.path())
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&self.dir)
             .unwrap()
             .flatten()
             .filter(|e| tenure_engine::cache::is_run_dir_name(&e.file_name().to_string_lossy()))
@@ -158,6 +187,18 @@ fn validator_counts(path: &Path) -> tenure_core::report::Validation {
     validate_hprof(&Input::open(path).unwrap(), None, &mut |_| Ok(())).unwrap()
 }
 
+/// Synthetic class anchors a PHD conversion wrote into this HPROF (each a class plus its one
+/// root, named `phd2hprof/SyntheticClassRoots`, `...$1`, ...). Counted from the bytes.
+fn anchors_in(path: &Path) -> u64 {
+    let bytes = std::fs::read(path).unwrap();
+    let needle = b"phd2hprof/SyntheticClassRoots";
+    bytes.windows(needle.len()).filter(|w| w == needle).count() as u64
+}
+
+fn is_anchor_name(name: &str) -> bool {
+    name.contains("SyntheticClassRoots")
+}
+
 fn check_against_validator(name: &str, report: &RunReport) {
     let path = fixture(name).unwrap();
     let v = validator_counts(&path);
@@ -166,10 +207,14 @@ fn check_against_validator(name: &str, report: &RunReport) {
         "{name}: analyzer classes {} instances {} arrays {} roots {} heap {} reachable {:?}; validator classes {} instances {} arrays {}+{} roots {}",
         totals.classes, totals.instances, totals.arrays, totals.gc_roots, totals.total_heap_size, totals.reachable_heap_size, v.classes, v.instances, v.object_arrays, v.primitive_arrays, v.roots
     );
+    // The conversion's synthetic anchors are left out of the counts.
+    let anchors = anchors_in(&path);
     assert_eq!(totals.instances, v.instances, "{name} instances");
     assert_eq!(totals.arrays, v.object_arrays + v.primitive_arrays, "{name} arrays");
-    assert_eq!(totals.classes, v.classes, "{name} classes");
-    assert_eq!(totals.gc_roots, v.roots, "{name} GC roots");
+    assert_eq!(totals.classes, v.classes - anchors, "{name} classes");
+    assert_eq!(totals.gc_roots, v.roots - anchors, "{name} GC roots");
+    assert!(report.histogram.iter().all(|r| !is_anchor_name(&r.class_name)), "{name}: anchor in the histogram");
+    assert!(report.suspects.iter().all(|s| !is_anchor_name(&s.class_name)), "{name}: anchor among the suspects");
 }
 
 fn check_report_shape(name: &str, out: &Finished, report: &RunReport) {
@@ -225,13 +270,17 @@ fn fixtures_match_the_validator_and_recorded_heaplens_results() {
     let out = harness.run(&path, 10);
     let report = finished(&out);
     let totals = report.totals.as_ref().unwrap();
-    assert_eq!(totals.classes, summary["total_classes"].as_u64().unwrap());
+    // HeapLens counts the one synthetic anchor (a class with no shallow size, and its root).
+    assert_eq!(anchors_in(&path), 1);
+    assert_eq!(totals.classes, summary["total_classes"].as_u64().unwrap() - 1);
     assert_eq!(totals.instances, summary["total_instances"].as_u64().unwrap());
     assert_eq!(totals.arrays, summary["total_arrays"].as_u64().unwrap());
-    assert_eq!(totals.gc_roots, summary["total_gc_roots"].as_u64().unwrap());
+    assert_eq!(totals.gc_roots, summary["total_gc_roots"].as_u64().unwrap() - 1);
     assert_eq!(totals.total_heap_size, summary["total_heap_size"].as_u64().unwrap());
     assert_eq!(totals.reachable_heap_size, summary["reachable_heap_size"].as_u64());
-    let top = &recorded["analysis"]["class_histogram"][0];
+    let recorded_rows = recorded["analysis"]["class_histogram"].as_array().unwrap();
+    assert!(is_anchor_name(recorded_rows[0]["class_name"].as_str().unwrap()), "HeapLens put the anchor first");
+    let top = recorded_rows.iter().find(|r| !is_anchor_name(r["class_name"].as_str().unwrap())).unwrap();
     assert_eq!(report.histogram[0].class_name, top["class_name"].as_str().unwrap());
     assert_eq!(report.histogram[0].retained, top["retained_size"].as_u64());
 }
@@ -260,14 +309,17 @@ fn every_query_is_answered_on_the_openj9_sample() {
     assert_eq!(path_rows.last().unwrap().id, payload);
     assert!(path_rows.iter().all(|r| r.node_type != "SuperRoot"));
     let ids: Vec<u64> = path_rows.iter().map(|r| r.id).collect();
-    assert_eq!(ids, vec![1, 4660157000, marker_array, markers[0], payload]);
+    // HeapLens' path starts at the synthetic anchor (0x1); Tenure's at the class it holds.
+    assert_eq!(ids, vec![4660157000, marker_array, markers[0], payload]);
 
-    // Inspect an instance: two reference fields, as HeapLens reported.
+    // Inspect an instance: two references, as HeapLens reported. HeapLens shows the converter's
+    // slot names (phdRef0, phdRef1); Tenure numbers them, as a heap dump has no field names.
     match harness.ask(job, Query::Inspect { object: markers[0] }) {
         Answer::Detail(detail) => {
             assert_eq!(detail.row.class_name, "HeapFixture$Marker");
             let refs: Vec<(String, Option<u64>)> = detail.fields.iter().map(|f| (f.name.clone(), f.reference)).collect();
-            assert_eq!(refs, vec![("phdRef0".to_string(), Some(4726410440)), ("phdRef1".to_string(), Some(payload))]);
+            assert_eq!(refs, vec![("#1".to_string(), Some(4726410440)), ("#2".to_string(), Some(payload))]);
+            assert_eq!(detail.core_fields_read, None);
             assert_eq!(detail.fields[1].type_name, "HeapFixture$Payload");
         }
         other => panic!("{other:?}"),
@@ -308,8 +360,10 @@ fn every_query_is_answered_on_the_openj9_sample() {
     };
     assert_eq!(first.columns, vec!["class_name", "instance_count", "retained_size"]);
     assert_eq!(first.rows.len(), 5);
-    assert_eq!(first.total_rows, report.histogram.len() as u64);
-    assert_eq!(first.rows[0][0], report.histogram[0].class_name);
+    // HeapQL queries the analyzer's own tables, which still hold the synthetic anchor.
+    assert_eq!(first.total_rows, report.histogram.len() as u64 + anchors_in(&path));
+    let first_real = first.rows.iter().find(|row| !is_anchor_name(&row[0])).unwrap();
+    assert_eq!(first_real[0], report.histogram[0].class_name);
     assert_ne!(first.rows[0], second.rows[0]);
 
     // Readable errors, not panics.
@@ -405,6 +459,151 @@ fn engine_start_prunes_old_runs_to_the_cap() {
     let _harness = start_in(cache, None, 64 * 1024, |_, _| {});
     assert!(!old.exists());
     assert!(keep.exists());
+}
+
+struct Quiet;
+impl Observer for Quiet {
+    fn progress(&mut self, _: tenure_core::Progress) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// Without recovered roots the PHD conversion adds a synthetic holder class that keeps every
+/// class reachable. It is the conversion's, not the JVM's: no histogram row, suspect,
+/// dominator row, count, path step or referrer may show it.
+#[test]
+fn a_converted_phd_shows_no_synthetic_anchor() {
+    let Some(path) = phd("openj9-sample.phd") else { return };
+    // What the conversion writes (the HPROF bytes themselves are not Tenure's to change).
+    let out = tempfile::tempdir().unwrap();
+    let inputs = RunInputs { heap: path.clone(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None };
+    let conversion = convert(&ConvertRequest { inputs: &inputs, roots: Default::default(), out_dir: out.path(), timestamp_ms: Some(0) }, &mut Quiet).unwrap();
+    assert_eq!(conversion.roots.synthetic_anchors, 1);
+    assert_eq!(anchors_in(&conversion.hprof), 1);
+
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let out = harness.run_request(RunRequest { instance: InstanceId(1), revision: 1, inputs, options: RunOptions::default() });
+    let report = finished(&out);
+    let job = out.job.unwrap();
+    assert_eq!(report.roots.as_ref().unwrap().synthetic_anchors, 1);
+
+    // Report: counts, histogram, suspects; the shallow partial agrees.
+    let totals = report.totals.as_ref().unwrap();
+    assert_eq!(totals.classes, conversion.validation.classes - 1);
+    assert_eq!(totals.gc_roots, conversion.validation.roots - 1);
+    assert_eq!(totals.instances, conversion.validation.instances);
+    let shallow = out.partials.iter().find(|p| p.totals.is_some()).unwrap();
+    assert_eq!(shallow.totals.as_ref().unwrap().classes, totals.classes);
+    assert_eq!(shallow.totals.as_ref().unwrap().gc_roots, totals.gc_roots);
+    for rows in [&report.histogram, &shallow.histogram] {
+        assert!(!rows.is_empty() && rows.iter().all(|r| !is_anchor_name(&r.class_name)), "{:?}", &rows[..3]);
+    }
+    assert!(report.histogram.iter().all(|r| r.retained.unwrap() < totals.reachable_heap_size.unwrap() / 2), "nothing retains most of the heap");
+    assert!(!report.suspects.is_empty());
+    assert!(report.suspects.iter().all(|s| !is_anchor_name(&s.class_name) && s.object_id != Some(1) && s.retained_percent < 50.0), "{:?}", report.suspects);
+    // The anchor hid this top-level map (10.5% of the reachable heap) from the suspects.
+    let map = 4726027944u64;
+    assert!(report.suspects.iter().any(|s| s.object_id == Some(map)), "{:?}", report.suspects);
+
+    // Dominator tree: the anchor's children are the top level.
+    let top = harness.objects(job, Query::Dominated { object: None });
+    assert!(top.iter().all(|r| !is_anchor_name(&r.class_name) && r.id != 1));
+    assert!(top.windows(2).all(|w| w[0].retained >= w[1].retained));
+    assert_eq!(top[0].id, map);
+    assert!(top.iter().any(|r| r.class_name == "class java.lang.System"));
+    assert_eq!(harness.objects(job, Query::Dominated { object: Some(0) }), top);
+
+    // Root paths start at a real object; referrers and inspection never show the anchor.
+    for row in top.iter().take(5) {
+        let path = harness.objects(job, Query::RootPath { object: row.id });
+        assert!(!path.is_empty() && path.iter().all(|r| !is_anchor_name(&r.class_name)), "{path:?}");
+        assert_eq!(path.last().unwrap().id, row.id);
+    }
+    let system = top.iter().find(|r| r.class_name == "class java.lang.System").unwrap().id;
+    let referrers = harness.objects(job, Query::Referrers { object: system });
+    assert!(!referrers.is_empty() && referrers.iter().all(|r| !is_anchor_name(&r.class_name)));
+    for query in [Query::Inspect { object: 1 }, Query::Dominated { object: Some(1) }, Query::RootPath { object: 1 }, Query::Referrers { object: 1 }] {
+        assert!(matches!(harness.ask(job, query.clone()), Answer::Error(_)), "{query:?}");
+    }
+    assert_eq!(harness.objects(job, Query::Instances { class_name: "phd2hprof.SyntheticClassRoots".into(), limit: 5 }), vec![]);
+}
+
+/// Two results stay loaded at once, one in memory and one on disk, and a third analysis runs
+/// while both hold their memory reservations. (On Windows the second admission used to fail
+/// with "another process has locked a portion of the file".)
+#[test]
+fn results_stay_loaded_in_memory_and_on_disk_while_more_runs_start() {
+    let (Some(small), Some(large)) = (fixture("web-openj9-sample.hprof"), fixture("web-large-v5.hprof")) else { return };
+    let memory = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let disk = start(Some(1), DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let first = memory.run(&small, 1);
+    assert_eq!(finished(&first).storage.as_ref().unwrap().mode, "memory");
+    let second = disk.run(&large, 2);
+    assert_eq!(finished(&second).storage.as_ref().unwrap().mode, "disk");
+    let third = memory.run(&large, 3);
+    assert_eq!(finished(&third).storage.as_ref().unwrap().mode, "memory");
+    let fourth = disk.run(&small, 4);
+    assert_eq!(finished(&fourth).storage.as_ref().unwrap().mode, "disk");
+    // Every one still answers, and the same dump gives the same tree either way.
+    for (harness, out) in [(&memory, &first), (&disk, &second), (&memory, &third), (&disk, &fourth)] {
+        assert!(harness.answers(out.job.unwrap()));
+    }
+    let top = |harness: &Harness, out: &Finished| harness.objects(out.job.unwrap(), Query::Dominated { object: None });
+    assert_eq!(top(&memory, &first), top(&disk, &fourth));
+    assert!(!top(&memory, &first).is_empty());
+}
+
+/// Forget a disk-backed result and analyse the same instance again at once: the old index is
+/// released (and pruned), the new one is built beside it, and nothing collides.
+#[test]
+fn a_forgotten_disk_result_can_be_analysed_again_at_once() {
+    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let harness = start(Some(1), 0, |_, _| {});
+    let first = harness.run(&path, 5);
+    let report = finished(&first);
+    let job = first.job.unwrap();
+    let top = harness.objects(job, Query::Dominated { object: None });
+    harness.engine.forget(job);
+    let mut request = request(&path, 5);
+    request.revision = 2;
+    let second = harness.run_request(request);
+    let again = finished(&second);
+    assert_eq!(again.storage.as_ref().unwrap().mode, "disk");
+    assert_eq!(again.totals, report.totals);
+    assert_eq!(harness.objects(second.job.unwrap(), Query::Dominated { object: None }), top);
+    match harness.ask(job, Query::Dominated { object: None }) {
+        Answer::Error(message) => assert!(message.contains("no longer loaded"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    // Only the loaded run's directory is left (cap 0 prunes the rest).
+    assert_eq!(harness.run_dirs(), vec![harness.dir.join(format!("i5-r2-j{}", second.job.unwrap().0))]);
+}
+
+/// A second engine on the same cache folder (another Tenure process, say) numbers its runs
+/// past the first one's and never prunes a run the first one still has loaded.
+#[test]
+fn a_run_loaded_elsewhere_is_not_pruned() {
+    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let first = start(Some(1), DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let out = first.run(&path, 1);
+    finished(&out);
+    let job = out.job.unwrap();
+    let loaded = first.run_dirs();
+    assert_eq!(loaded.len(), 1);
+
+    // Share the first engine's folder; a zero cap prunes everything it may.
+    let second = start_at(tempfile::tempdir().unwrap(), first.dir.clone(), Some(1), 0, |_, _| {});
+    assert!(loaded[0].join("index").exists(), "the second engine's start pruned a loaded run");
+    let other = second.run(&path, 1);
+    finished(&other);
+    assert!(other.job.unwrap().0 > job.0, "run directories must not collide");
+    assert!(loaded[0].join("index").exists(), "a run loaded by another engine was pruned");
+    assert!(first.answers(job));
+    first.engine.forget(job);
+    let third = second.run(&path, 2);
+    finished(&third);
+    assert!(!loaded[0].exists(), "a released run is pruned");
 }
 
 /// The 321 MB IBM Java 8 export. Run with

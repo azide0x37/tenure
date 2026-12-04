@@ -656,6 +656,7 @@ fn status_strip(ui: &mut Ui, cx: &mut Cx, session: &Session, view: &InstanceView
     let status = match (run, view.phase) {
         (Some(r), _) if r.active() => Status::Progress(r),
         (Some(r), _) if r.state == RunState::Failed => Status::Note(r.error.clone().unwrap_or_else(|| "The analysis stopped.".into()), pal.bad),
+        (Some(r), _) if r.released => Status::Note("Tenure closed this result to make room for a newer one. Analyze again to open it.".into(), pal.warn),
         (Some(r), _) if r.stale => Status::Note("More files from this event arrived after the analysis. Analyze again to include them.".into(), pal.warn),
         (None, Phase::WaitingForHeap) => Status::Note("Waiting for the heap dump from this event. What has arrived is kept until it does.".into(), pal.text_secondary),
         (None, Phase::Gathering) => {

@@ -160,7 +160,7 @@ pub fn vm_root_candidates(a: &Native<'_>) -> RootCandidates {
             let mut local = Vec::new();
             let mut i = 0u64;
             while i < cap && occupied < used {
-                if i % 32 == 0 {
+                if i.is_multiple_of(32) {
                     bits = a.read(add(mask, (i >> 5) * 4)?, 4)?;
                 }
                 if (bits >> (31 - i % 32)) & 1 == 0 {
@@ -392,6 +392,7 @@ pub fn attach_fields(a: &Native<'_>, cat: &mut Catalog) -> FieldRecovery {
                 cat.class_mut(id).ok_or(Miss)?.sticky = true;
                 out.meta.sticky += 1;
             }
+            #[allow(clippy::map_entry)] // the value is computed with `?` and reads `cat`
             if !loader_objects.contains_key(&loader) {
                 let v = a.get(loader, "J9ClassLoader", "classLoaderObject")?;
                 let mut cls = if v != 0 {

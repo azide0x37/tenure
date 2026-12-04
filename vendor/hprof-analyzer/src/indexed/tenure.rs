@@ -1,4 +1,4 @@
-//! Tenure addition: three read-only lookups the HeapAnalysis trait does not offer.
+//! Tenure addition: read-only lookups the HeapAnalysis trait does not offer.
 //!
 //! They read the same structures as the trait methods (node store, edge store, dominator
 //! results, recorded array ranges) and allocate only what they return, so a desktop
@@ -54,6 +54,32 @@ impl IndexedAnalysisState {
     pub fn references(&self, object_id: u64, limit: usize) -> Option<Vec<ObjectReport>> {
         let index = self.node_store.index_of(object_id)?;
         Some(self.edge_store.neighbors(index).iter().take(limit).map(|&target| self.report_at(target)).collect())
+    }
+
+    /// Class objects whose name (as reported, e.g. `class a.b.C`) satisfies `matches`. Lets
+    /// the host recognise holders a converter added (Tenure's synthetic class anchors).
+    pub fn class_objects(&self, matches: impl Fn(&str) -> bool) -> Vec<ObjectReport> {
+        (0..self.node_store.len() as u32)
+            .filter(|&index| {
+                let node = self.node_store.get_by_index(index);
+                matches!(node.node_type, NodeType::Class) && matches(node.class_name.as_ref())
+            })
+            .map(|index| self.report_at(index))
+            .collect()
+    }
+
+    /// Immediate dominator of an object: `Some(0)` for the top level, `None` for an unknown
+    /// object or the super root.
+    pub fn dominator_parent_of(&self, object_id: u64) -> Option<u64> {
+        let index = self.node_store.index_of(object_id)?;
+        let parent = *self.dominator.dominator_parent.get(index as usize)?;
+        (parent != u32::MAX).then(|| if parent == 0 { 0 } else { self.node_store.get_by_index(parent).id })
+    }
+
+    /// Where an object's retained memory accumulates, as the leak suspects describe it.
+    pub fn accumulation_point(&self, object_id: u64) -> Option<String> {
+        let index = self.node_store.index_of(object_id)?;
+        super::find_accumulation_point_cancellable(index, &self.dominator, &self.node_store, &|| false).ok().flatten()
     }
 
     /// Text of a `String`, `char[]` or `byte[]`, when the parser recorded where its contents

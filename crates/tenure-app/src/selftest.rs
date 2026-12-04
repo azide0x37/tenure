@@ -179,6 +179,12 @@ fn dumps(report: &mut Report, base: &Paths, work: &Path) {
 
     let mut first = None;
     if !report.check("Watched folder", || {
+        // A file that is there before the watcher's first look counts as already present, and
+        // nothing starts by itself for those; so the copy begins only once it has looked.
+        match wait(&mut session, "the watcher's first look at the folder", SOON, |s| s.looked.map(Ok))? {
+            0 => {}
+            n => return Err(format!("{n} files were found in a folder that was just created")),
+        }
         slow_copy(&watched.join(HEAP), &heap).map_err(|e| format!("could not copy the dump into {}: {e}", watched.display()))?;
         let copied = Instant::now();
         let id = wait(&mut session, "the copied dump being listed", SOON, |s| instance_of(s, HEAP).map(Ok))?;
@@ -208,8 +214,15 @@ fn dumps(report: &mut Report, base: &Paths, work: &Path) {
         }
         let again = wait(&mut session, "the analysis repeating with the javacore", ANALYSIS, |s| outcome(s, first, before + 1))?;
         describe(&again, "memory")?;
-        let threads = again.javacore.as_ref().map_or(0, |j| j.threads.len());
-        Ok(format!("{} Analysis repeated; {threads} threads read from the javacore", reason.trim_end_matches('.').to_string() + "."))
+        // The javacore names two threads by the address of their Thread objects, and both are
+        // in the built-in dump: read is not enough, they have to become roots of the heap.
+        let rows = again.javacore.as_ref().map_or(&[][..], |j| &j.threads[..]);
+        let tied = rows.iter().filter(|t| t.joined).count();
+        let roots = again.roots.as_ref().map_or(0, |r| r.thread_roots);
+        if rows.len() != 2 || tied != 2 || roots != 2 {
+            return Err(format!("the javacore's 2 threads came out as {} read, {tied} tied to objects in the heap dump and {roots} thread roots", rows.len()));
+        }
+        Ok(format!("{} Analysis repeated with both of its threads as roots", reason.trim_end_matches('.').to_string() + "."))
     }) {
         return;
     }
@@ -252,6 +265,30 @@ fn dumps(report: &mut Report, base: &Paths, work: &Path) {
             questions(&mut session, id)?;
         }
         Ok(format!("two events on request; {last}"))
+    });
+
+    // The same dump when the disk has no room for its working files: Tenure says so before it
+    // starts, and still reads the class list. (The free space is pretended; nothing is filled.)
+    report.check("Too little disk space", || {
+        let id = wait(&mut session, "the existing dumps being listed", SOON, |s| instance_of(s, HEAP).map(Ok))?;
+        tenure_engine::disk::override_free_bytes(Some(32 << 20));
+        session.apply(vec![Action::Run(id)]);
+        let stopped = wait(&mut session, "the analysis stopping for want of disk space", ANALYSIS, |s| match outcome(s, id, 1) {
+            Some(Ok(_)) => Some(Err("the analysis ran although the disk was reported full".to_string())),
+            Some(Err(message)) => Some(Ok(message)),
+            None => None,
+        });
+        tenure_engine::disk::override_free_bytes(None);
+        let message = stopped?;
+        if !message.starts_with("There is not enough free disk space to analyse this dump") {
+            return Err(format!("the analysis stopped for another reason: {message}"));
+        }
+        let listed = session.runs.get(&id).and_then(|r| r.report.clone()).ok_or("nothing was shown in place of the analysis")?;
+        let objects: u64 = listed.histogram.iter().map(|c| c.instances).sum();
+        if listed.retained_ready || objects < 10_000 {
+            return Err(format!("the class list shown in place of the analysis has {} classes and {objects} objects", listed.histogram.len()));
+        }
+        Ok(format!("stopped before any work; {} objects listed in {} classes", fmt::count(objects), fmt::count(listed.histogram.len() as u64)))
     });
     drop(session);
 }
@@ -305,7 +342,15 @@ fn wait<T>(session: &mut Session, what: &str, limit: Duration, mut done: impl Fn
         }
         if started.elapsed() > limit {
             let watcher = session.problems.last().map(|(_, message)| format!(" The watcher reported: {message}")).unwrap_or_default();
-            return Err(format!("gave up waiting {} s for {what}.{watcher}", limit.as_secs()));
+            // Where things stood, so that a stall says which part stalled.
+            let runs: Vec<String> = session
+                .runs
+                .values()
+                .filter(|r| r.active())
+                .map(|r| format!(" An analysis was {} ({}).", if r.state == RunState::Queued { "queued" } else { "running" }, r.progress.detail))
+                .collect();
+            let runs = if session.runs.is_empty() { " No analysis had been started.".to_string() } else { runs.concat() };
+            return Err(format!("gave up waiting {} s for {what}.{runs}{watcher}", limit.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -378,17 +423,24 @@ fn javacore() -> String {
         "NULL",
         "1XMTHDINFO     Thread Details",
         "NULL",
-        "3XMTHREADINFO      \"main\" J9VMThread:0x0000000000013B00, omrthread_t:0x0000000100A0C0F8, java/lang/Thread:0x00000000FFF05A38, state:R, prio=5",
-        "3XMJAVALTHREAD            (java/lang/Thread getId:0x1, isDaemon:false)",
-        "3XMTHREADINFO1            (native thread ID:0x2603, native priority:0x5, native policy:UNKNOWN, vmstate:R, vm thread flags:0x00000020)",
+        "3XMTHREADINFO      \"main\" J9VMThread:0x00000001010CAD00, omrthread_t:0x000000758AC10050, java/lang/Thread:0x00000001103285F8, state:R, rawStateValue:0x1, prio=5",
+        "3XMJAVALTHREAD            (java/lang/Thread getId:0x2, isDaemon:false)",
+        "3XMTHREADINFO1            (native thread ID:0x23FF3F, native priority:0x5, native policy:UNKNOWN, vmstate:R, vm thread flags:0x00041020)",
         "3XMTHREADINFO3           Java callstack:",
-        "4XESTACKTRACE                at Capture.fill(Capture.java:18)",
-        "4XESTACKTRACE                at Capture.main(Capture.java:27)",
+        "4XESTACKTRACE                at Capture.main(Capture.java:12)",
+        "3XMTHREADINFO3           No native callstack available for this thread",
         "NULL",
-        "3XMTHREADINFO      \"Finalizer thread\" J9VMThread:0x0000000000146F00, omrthread_t:0x0000000100A0D200, java/lang/Thread:0x00000000FFF0C1D0, state:CW, prio=5",
-        "3XMJAVALTHREAD            (java/lang/Thread getId:0x4, isDaemon:true)",
-        "3XMTHREADINFO1            (native thread ID:0x5103, native priority:0x5, native policy:UNKNOWN, vmstate:CW, vm thread flags:0x00080181)",
-        "3XMTHREADINFO3           No Java callstack associated with this thread",
+        "3XMTHREADINFO      \"offline-fixture-worker\" J9VMThread:0x000000758AF1AB00, omrthread_t:0x000000758AF21050, java/lang/Thread:0x0000000110331448, state:CW, rawStateValue:0x4, prio=5",
+        "3XMJAVALTHREAD            (java/lang/Thread getId:0x1A, isDaemon:true)",
+        "3XMTHREADINFO1            (native thread ID:0x23FF76, native priority:0x5, native policy:UNKNOWN, vmstate:CW, vm thread flags:0x00000101)",
+        "3XMTHREADINFO3           Java callstack:",
+        "4XESTACKTRACE                at java/lang/Object.waitImpl(Native Method)",
+        "4XESTACKTRACE                at java/lang/Object.wait(Bytecode PC:8)",
+        "4XESTACKTRACE                at java/lang/Object.wait(Bytecode PC:3)",
+        "4XESTACKTRACE                at Capture.waitHere(Capture.java:17)",
+        "4XESTACKTRACE                at java/lang/Thread.runWith(Bytecode PC:7)",
+        "4XESTACKTRACE                at java/lang/Thread.run(Bytecode PC:19)",
+        "3XMTHREADINFO3           No native callstack available for this thread",
         "NULL",
         "NULL           ------------------------------------------------------------------------",
         "0SECTION       Javadump End section",

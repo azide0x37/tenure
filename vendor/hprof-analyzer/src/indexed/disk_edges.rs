@@ -113,6 +113,10 @@ impl<'a> Sorter<'a> {
             write_edge(&mut writer, edge)?;
         }
         writer.flush()?;
+        // Tenure: close the run before promoting it. Promotion may merge it and delete it,
+        // and Windows keeps a file that is deleted while still open around (pending delete)
+        // until the last handle closes.
+        drop(writer);
         self.buffer.clear();
         self.promote(path, 0)?;
         Ok(())

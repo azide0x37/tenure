@@ -4,7 +4,8 @@
 //! shares are of that heap, the dominator tree's top level adds up to less than it, and every
 //! object the tree mentions can be inspected, traced to a root and asked for its referrers.
 //! The histogram is padded to 21,412 classes so the interface is exercised at a real size.
-//! The run for PID 82225 fails part-way, to show what a failed run looks like.
+//! The run for PID 82225 fails part-way, to show what a failed run looks like, and the one for
+//! PID 5120 is more than the computer can analyse: it stops with its class list on screen.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -342,6 +343,8 @@ pub fn run(request: &RunRequest, cancel: &AtomicBool, emit: &dyn Fn(Emit)) -> Re
     let full = report_for(request);
     // One event in the demo folder has a heap dump that was cut off while being copied.
     let truncated = request.inputs.heap.to_string_lossy().contains(".82225.");
+    // Another is from a JVM far larger than this computer.
+    let too_large = request.inputs.heap.to_string_lossy().contains(".5120.");
     for stage in Stage::STEPS {
         for step in 0..=8 {
             if cancel.load(Ordering::Relaxed) {
@@ -369,6 +372,9 @@ pub fn run(request: &RunRequest, cancel: &AtomicBool, emit: &dyn Fn(Emit)) -> Re
                 t.reachable_heap_size = None;
             }
             emit(Emit::Partial(shallow));
+            if too_large {
+                return Err("This dump is too large to analyse in full on this computer. It holds 412.6 M objects, and working out what keeps them in memory needs about 19 GB of memory; Tenure can use up to 12 GB of this computer's 16 GB. A computer with more memory can open it. The Histogram still lists every class with its instance count and size, without what each one keeps in memory.".into());
+            }
         }
     }
     Ok((full, Arc::new(DemoModel)))

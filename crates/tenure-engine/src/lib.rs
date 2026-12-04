@@ -9,6 +9,7 @@
 pub mod analysis;
 pub mod cache;
 pub mod demo;
+pub mod disk;
 pub mod memory;
 pub mod model;
 mod pipeline;
@@ -54,9 +55,48 @@ pub enum EngineEvent {
 }
 
 type Sink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
-type Models = Arc<Mutex<HashMap<JobId, Arc<dyn HeapModel>>>>;
-/// Run directories that must survive pruning: the running job's and every loaded model's.
-type Held = Arc<Mutex<HashMap<JobId, PathBuf>>>;
+type Models = Arc<Mutex<HashMap<JobId, Loaded>>>;
+/// Run directories that must survive pruning: the running job's and every loaded model's,
+/// each with its cross-process claim (`cache::claim`). A model's entry goes when the model
+/// itself is dropped (see [`Retained`]), not when it is forgotten: a query may still be using
+/// it, and on Windows its files cannot be deleted while they are mapped.
+type Held = Arc<Mutex<HashMap<JobId, (PathBuf, Option<cache::Claim>)>>>;
+
+/// A finished run's model and when it was last used, for releasing the least recently used
+/// one when a new analysis needs its memory reservation.
+struct Loaded {
+    model: Arc<dyn HeapModel>,
+    used: u64,
+}
+
+/// Owns a loaded model and keeps its run directory out of pruning until the model is gone.
+struct Retained {
+    model: Option<Arc<dyn HeapModel>>,
+    job: JobId,
+    held: Held,
+}
+
+impl HeapModel for Retained {
+    fn fill(&self, report: &mut tenure_core::report::RunReport) {
+        if let Some(model) = &self.model {
+            model.fill(report);
+        }
+    }
+    fn answer(&self, query: &Query) -> Answer {
+        match &self.model {
+            Some(model) => model.answer(query),
+            None => Answer::Error("That analysis is no longer loaded.".to_string()),
+        }
+    }
+}
+
+impl Drop for Retained {
+    fn drop(&mut self) {
+        // Unmap and close the index and the HPROF first, then let pruning have the directory.
+        drop(self.model.take());
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.job);
+    }
+}
 
 struct Job {
     id: JobId,
@@ -69,7 +109,6 @@ pub struct Engine {
     queries: Sender<(u64, JobId, Query)>,
     cancels: Mutex<HashMap<JobId, (InstanceId, Arc<AtomicBool>)>>,
     models: Models,
-    held: Held,
     next_job: AtomicU64,
     next_ticket: AtomicU64,
 }
@@ -83,10 +122,14 @@ impl Engine {
         let held: Held = Arc::new(Mutex::new(HashMap::new()));
         analysis::prepare(&config.cache_dir);
         prune(&config, &held);
+        // Number runs past every run directory already in the cache (an earlier session's, or
+        // another Tenure's sharing the folder), so a new run never writes into one of them.
+        let first_job = cache::highest_job(&config.cache_dir) + 1;
 
+        let clock = Arc::new(AtomicU64::new(1));
         let (jobs, job_rx) = mpsc::channel::<Job>();
         {
-            let (sink, models, config, held) = (sink.clone(), models.clone(), config.clone(), held.clone());
+            let (sink, models, config, held, clock) = (sink.clone(), models.clone(), config.clone(), held.clone(), clock.clone());
             thread::Builder::new()
                 .name("tenure-run".into())
                 .spawn(move || {
@@ -104,22 +147,42 @@ impl Engine {
                                 pipeline::Emit::Partial(report) => sink(EngineEvent::Partial { job: job.id, instance, report: Arc::new(report) }),
                             }
                         };
-                        held.lock().unwrap().insert(job.id, pipeline::run_dir(&config, &job.request, job.id));
+                        let run_dir = pipeline::run_dir(&config, &job.request, job.id);
+                        let claim = cache::claim(&run_dir).map_err(|e| log::warn!("Run directory {} not claimed: {e}", run_dir.display())).ok();
+                        held.lock().unwrap().insert(job.id, (run_dir, claim));
+                        let mut release = || release_least_recent(&models);
                         // A panic inside a reader fails that run, not the application.
-                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pipeline::run(&job.request, &config, job.id, &job.cancel, &emit)))
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pipeline::run(&job.request, &config, job.id, &job.cancel, &emit, &mut release)))
                             .unwrap_or_else(|panic| {
                                 let what = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
                                 Err(format!("Tenure hit an internal error while reading this dump ({}).", what.unwrap_or_else(|| "no details".into())))
                             });
+                        // Keep the model unless the run was cancelled or forgotten meanwhile.
+                        // `forget` raises the flag before it looks for the model, and the check
+                        // happens under the models lock, so a forgotten run is never kept.
+                        let outcome = match outcome {
+                            Ok((report, model)) => {
+                                let model: Arc<dyn HeapModel> = Arc::new(Retained { model: Some(model), job: job.id, held: held.clone() });
+                                let mut loaded = models.lock().unwrap();
+                                if job.cancel.load(Ordering::Relaxed) {
+                                    drop(loaded);
+                                    drop(model);
+                                    Err("Cancelled".to_string())
+                                } else {
+                                    loaded.insert(job.id, Loaded { model, used: clock.fetch_add(1, Ordering::Relaxed) });
+                                    Ok(report)
+                                }
+                            }
+                            Err(error) => {
+                                held.lock().unwrap().remove(&job.id);
+                                Err(error)
+                            }
+                        };
                         // Settle the cache before announcing the outcome, so whoever reacts to
                         // the event sees the cache as it will stay.
-                        if outcome.is_err() {
-                            held.lock().unwrap().remove(&job.id);
-                        }
                         prune(&config, &held);
                         match outcome {
-                            Ok((report, model)) => {
-                                models.lock().unwrap().insert(job.id, model);
+                            Ok(report) => {
                                 sink(EngineEvent::Progress { job: job.id, instance, progress: Progress::new(Stage::Done, Some(1.0), "Done") });
                                 sink(EngineEvent::Finished { job: job.id, instance, revision, report: Arc::new(report) });
                             }
@@ -138,7 +201,10 @@ impl Engine {
                 .name("tenure-query".into())
                 .spawn(move || {
                     for (ticket, job, query) in query_rx {
-                        let model = models.lock().unwrap().get(&job).cloned();
+                        let model = models.lock().unwrap().get_mut(&job).map(|loaded| {
+                            loaded.used = clock.fetch_add(1, Ordering::Relaxed);
+                            loaded.model.clone()
+                        });
                         let answer = match model {
                             Some(model) => model.answer(&query),
                             None => Answer::Error("That analysis is no longer loaded.".to_string()),
@@ -149,7 +215,7 @@ impl Engine {
                 .expect("spawn query thread");
         }
 
-        Engine { jobs, queries, cancels: Mutex::new(HashMap::new()), models, held, next_job: AtomicU64::new(1), next_ticket: AtomicU64::new(1) }
+        Engine { jobs, queries, cancels: Mutex::new(HashMap::new()), models, next_job: AtomicU64::new(first_job), next_ticket: AtomicU64::new(1) }
     }
 
     /// Queue a run. Any earlier run of the same instance that has not finished is cancelled:
@@ -184,17 +250,45 @@ impl Engine {
         ticket
     }
 
-    /// Release a finished run's model (its index can be gigabytes).
+    /// Release a finished run's model (its index can be gigabytes). A run that has not
+    /// finished yet is cancelled: nothing could ask about its result any more.
+    ///
+    /// The model's files are unmapped, and its run directory becomes prunable, once no query
+    /// is using it any longer (at once, normally).
     pub fn forget(&self, job: JobId) {
-        self.models.lock().unwrap().remove(&job);
-        self.cancels.lock().unwrap().remove(&job);
-        self.held.lock().unwrap().remove(&job);
+        if let Some((_, flag)) = self.cancels.lock().unwrap().remove(&job) {
+            flag.store(true, Ordering::Relaxed);
+        }
+        let model = self.models.lock().unwrap().remove(&job);
+        drop(model);
     }
+}
+
+/// Unload the least recently used model so a new analysis can be admitted. Waits briefly for
+/// a query still using it, so its memory reservation is really gone when this returns.
+/// `false` when nothing is loaded.
+///
+/// The interface is not told: asking the released run answers "That analysis is no longer
+/// loaded.", and the instance needs to be analysed again.
+fn release_least_recent(models: &Models) -> bool {
+    let victim = {
+        let mut loaded = models.lock().unwrap();
+        let job = loaded.iter().min_by_key(|(_, l)| l.used).map(|(job, _)| *job);
+        job.and_then(|job| loaded.remove(&job).map(|l| (job, l.model)))
+    };
+    let Some((job, model)) = victim else { return false };
+    log::info!("Releasing the result of run {} to make room for a new analysis", job.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while Arc::strong_count(&model) > 1 && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    drop(model);
+    true
 }
 
 /// Keep the cache under its cap without touching the running job or any loaded model.
 fn prune(config: &EngineConfig, held: &Held) {
-    let protected: HashSet<PathBuf> = held.lock().unwrap().values().cloned().collect();
+    let protected: HashSet<PathBuf> = held.lock().unwrap().values().map(|(dir, _)| dir.clone()).collect();
     match cache::prune(&config.cache_dir, config.cache_cap_bytes, &protected) {
         Ok(pruned) if !pruned.removed.is_empty() => log::info!("Cache: removed {} old runs, {} MB freed", pruned.removed.len(), pruned.freed_bytes / 1_000_000),
         Ok(_) => {}

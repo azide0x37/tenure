@@ -416,7 +416,7 @@ fn zos_core(input: Input, phd: &Phd) -> Result<CoreFile> {
     let size = input.len();
     let first = input.u32(0, false)?;
     let headers: Vec<u64> = if first == DR1 || first == DR2 {
-        if size % STEP != 0 {
+        if !size.is_multiple_of(STEP) {
             crate::bail!("Truncated z/OS dump. Expected 4160 bytes per DR1 or DR2 record.");
         }
         (0..size / STEP).map(|i| i * STEP).collect()

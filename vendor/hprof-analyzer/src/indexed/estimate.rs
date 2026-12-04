@@ -17,6 +17,10 @@ pub struct Estimate {
     pub memory_bytes: u64,
     /// Planned peak for the disk-backed index (resident part only), bytes.
     pub disk_bytes: u64,
+    /// Of `disk_bytes`, what must be free at the moment the build is admitted.
+    pub disk_free_bytes: u64,
+    /// Disk space the disk-backed index needs at its peak, working files included, bytes.
+    pub index_bytes: u64,
     pub instances: u64,
     pub arrays: u64,
     pub classes: u64,
@@ -93,6 +97,8 @@ pub fn estimate(data: &[u8], edge_buffer_bytes: usize, cancel: &AtomicBool, prog
     Ok(Estimate {
         memory_bytes: memory.bytes,
         disk_bytes: disk.bytes,
+        disk_free_bytes: disk.free_now,
+        index_bytes: super::resource_plan::Plan::disk_space(counts)?,
         instances: counts.instances as u64,
         arrays: (counts.object_arrays + counts.primitive_arrays) as u64,
         classes: counts.classes as u64,

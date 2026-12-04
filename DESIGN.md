@@ -292,8 +292,8 @@ never lock input, let hierarchy come from type and depth rather than borders.
 | Validator | Accepts every export above; rejects `revision-test/fixtures/short.hprof` at the right offset. |
 | Engine | Summary, histogram and root counts equal to `work/heaplens-results.json` and the logged workbench numbers for the same inputs. |
 | Watcher | Integration test that copies fixtures into a temp folder slowly and out of order and asserts one instance, correct grades, one autostart. |
-| App | `tenure --self-test` runs the whole pipeline headless on an embedded fixture and prints counts; `tenure --screenshot` renders fixed states for visual review. |
-| Windows | PE import table lists system DLLs only; manifest present; executable runs as a standard user. |
+| App | `tenure --self-test` runs the real pipeline without a window, on a dump built into the executable and in a scratch folder it removes: graphics adapter, writable data folder, a slow copy into a watched folder, autostart, a javacore arriving late that joins the event and re-runs it with its threads as roots, queries, a second event analysed while the first stays open, and the same again with the index on disk. `tenure --screenshot` renders fixed states for visual review. |
+| Windows | PE import table lists system DLLs only; manifest present; executable runs as a standard user; `Tenure.exe --self-test` passes on a real Windows machine (macOS and Linux file locks are advisory and Windows locks are not, so only a run there finds that class of fault). |
 
 ## 9. Deliberate limits in this version
 
@@ -303,3 +303,31 @@ never lock input, let hierarchy come from type and depth rather than borders.
 - Snap traces give context and thread names; they are not formatted into trace points.
 - AIX and z/OS core paths are ported with their constructed-fixture tests; production captures from
   those platforms still need independent confirmation, exactly as before.
+- One Tenure window per cache folder is the tested arrangement. Run directories and memory
+  reservations are claimed with locked files so that two windows sharing a cache do not delete
+  or over-commit each other's work, but that was exercised only by tests, not by hand.
+- A generated or dropped HPROF stays memory-mapped while its result is open, so Windows will not
+  let it be deleted or replaced until the result is closed (analysed again, removed from the
+  folder, or Tenure exits).
+- When a new analysis would not fit in memory beside the open results, the least recently used
+  result is closed first. Its summary stays on screen with a note; its tables need a re-run.
+- How large a heap can be analysed is set by memory, and counted in objects rather than bytes.
+  After a counting pass the engine prices the index and may reserve at most three quarters of
+  installed memory, less what open results hold, and at most nine tenths of what the system
+  reports free at that moment. Measured with `crates/tenure-engine/tests/scale.rs` on a 16 GB
+  Mac, a ten-million-object heap (a 0.5 GB HPROF) is priced at 3.2 GiB with the index in
+  memory (6 s; 2.0 GB really used) and 1.8 GiB with it on disk (46 s; 0.65 GB really used,
+  0.4 GB of index files). On that arithmetic a 16 GB machine takes roughly 20 to 45 million
+  objects with 4 to 8 GB free and about 75 million when idle; a 32 GB machine about twice that.
+  Past the limit the run stops after the counting pass with a message; the converted HPROF and
+  what the conversion found stay available. Known rough edges: the message advises closing
+  programs even when the dump could never fit the machine, open results are closed before
+  such a refusal, the reservation is two to three times what is really used and cannot be
+  overridden, free disk space is not checked beforehand, and a full disk during conversion
+  shows the system's own error text. Nothing above ten million objects has been run, and no
+  real dump above 1.3 million.
+- The Query tab shows the analyzer's tables as they are, including the converter's synthetic
+  class anchors that every other view leaves out.
+- Rendering on Windows was verified on Direct3D 12's software adapter (the test machine's
+  graphics card had no vendor driver). The hardware Direct3D 12 and Vulkan paths use the same
+  code but were not run on a Windows machine with a working GPU driver.

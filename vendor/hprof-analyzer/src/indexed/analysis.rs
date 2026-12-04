@@ -19,7 +19,7 @@ use crate::classloader_leaks::{
 use crate::waste::{WasteAnalysis, WasteRawData};
 use crate::{ClassHistogramEntry, FieldInfo, HeapSummary, LeakSuspect, ObjectReport};
 
-use super::dominator::{compute_dominators_cancellable, DominatorResult};
+use super::dominator::{compute_dominators_in, DominatorResult};
 use super::node_store::{NodeStore, NodeType};
 use super::edge_store::EdgeStore;
 use super::class_index::ClassIndex;
@@ -292,9 +292,9 @@ impl IndexedAnalysisState {
     /// 4. Top-50 object selection by retained size
     /// 5. Accumulation point detection for individual suspects
     pub fn from_parse_result(result: ParseResult) -> anyhow::Result<Self> {
-        Self::from_parse_result_cancellable(result,&||false)
+        Self::from_parse_result_cancellable(result,&||false,None)
     }
-    fn from_parse_result_cancellable(result:ParseResult,cancelled:&(impl Fn()->bool+Sync))->anyhow::Result<Self> {
+    fn from_parse_result_cancellable(result:ParseResult,cancelled:&(impl Fn()->bool+Sync),spill_dir:Option<&std::path::Path>)->anyhow::Result<Self> {
         anyhow::ensure!(!cancelled(),"Analysis cancelled");
         let ParseResult {
             node_store,
@@ -316,7 +316,7 @@ impl IndexedAnalysisState {
         // 1. Compute dominator tree
         let dominator = {
             let _timer = super::stage_timer::StageTimer::start("analysis.dominators_total");
-            compute_dominators_cancellable(&node_store, &edge_store, &gc_root_indices,cancelled)?
+            compute_dominators_in(&node_store, &edge_store, cancelled, spill_dir)?
         };
 
         // Compute reachable heap size by subtracting unreachable node sizes
@@ -1066,6 +1066,12 @@ impl IndexedAnalysisState {
     }
     /// All heavy graph/report walks observe cancellation; no partial state is published.
     pub fn from_phases_cancellable(phase1:Phase1Result,phase2:Phase2Result,cancelled:&(impl Fn()->bool+Sync))->anyhow::Result<Self> {
+        Self::from_phases_spilled(phase1,phase2,cancelled,None)
+    }
+    /// Tenure: as [`Self::from_phases_cancellable`]. With `spill_dir` the dominator pass keeps
+    /// its per-object arrays, and the retained sizes and dominator tree it produces, in files
+    /// in that directory (created here, removed when the state is dropped) instead of memory.
+    pub fn from_phases_spilled(phase1:Phase1Result,phase2:Phase2Result,cancelled:&(impl Fn()->bool+Sync),spill_dir:Option<&std::path::Path>)->anyhow::Result<Self> {
         anyhow::ensure!(!cancelled(),"Analysis cancelled");
         // Phase 2 already owns these candidates. Do not retain a second copy
         // (or the shallow histogram) through dominator computation.
@@ -1082,7 +1088,7 @@ impl IndexedAnalysisState {
             summary: phase1.summary,
             waste_raw: phase2.waste_raw,
         };
-        let mut state=Self::from_parse_result_cancellable(parse_result,cancelled)?;state.object_bodies=object_bodies;Ok(state)
+        let mut state=Self::from_parse_result_cancellable(parse_result,cancelled,spill_dir)?;state.object_bodies=object_bodies;Ok(state)
     }
 }
 
@@ -1438,9 +1444,9 @@ mod tests {
     #[test]
     fn cancellation_during_derived_analysis_never_returns_partial_results(){
         use std::sync::atomic::{AtomicUsize,Ordering};
-        let polls=AtomicUsize::new(0);let state=IndexedAnalysisState::from_parse_result_cancellable(build_test_parse_result(),&||{polls.fetch_add(1,Ordering::Relaxed);false}).unwrap();let total=polls.load(Ordering::Relaxed);assert!(total>10);
+        let polls=AtomicUsize::new(0);let state=IndexedAnalysisState::from_parse_result_cancellable(build_test_parse_result(),&||{polls.fetch_add(1,Ordering::Relaxed);false},None).unwrap();let total=polls.load(Ordering::Relaxed);assert!(total>10);
         assert_eq!(state.get_summary().total_heap_size,IndexedAnalysisState::from_parse_result(build_test_parse_result()).unwrap().get_summary().total_heap_size);
-        for stop in [1,total/4,total/2,total-1,total]{let polls=AtomicUsize::new(0);assert!(IndexedAnalysisState::from_parse_result_cancellable(build_test_parse_result(),&||polls.fetch_add(1,Ordering::Relaxed)+1>=stop).is_err(),"checkpoint {stop}/{total}");}
+        for stop in [1,total/4,total/2,total-1,total]{let polls=AtomicUsize::new(0);assert!(IndexedAnalysisState::from_parse_result_cancellable(build_test_parse_result(),&||polls.fetch_add(1,Ordering::Relaxed)+1>=stop,None).is_err(),"checkpoint {stop}/{total}");}
     }
 
     #[test]

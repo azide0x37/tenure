@@ -10,7 +10,7 @@ Tenure is a desktop heap analyzer for IBM Java and Eclipse OpenJ9. Leave it open
 
 | Download | Open the app |
 | --- | --- |
-| [Windows x64 · Tenure.exe](https://github.com/azide0x37/tenure/releases/latest/download/Tenure.exe) | Double-click the portable executable on Windows 10 or 11. |
+| [Windows x64 · Tenure.exe](https://github.com/azide0x37/tenure/releases/latest/download/Tenure.exe) | Double-click the portable app on Windows 10 or 11. The v0.1.1 EXE is unsigned, so SmartScreen can show **Unknown publisher**. [Release checksums](https://github.com/azide0x37/tenure/releases/tag/v0.1.1) |
 | [macOS universal · Tenure-macOS.dmg](https://github.com/azide0x37/tenure/releases/latest/download/Tenure-macOS.dmg) | Open the disk image, drag Tenure into Applications, and launch it from Finder or the Dock. For Apple silicon and Intel Macs running macOS 14 or later. |
 
 <picture>
@@ -51,7 +51,7 @@ Choose an empty folder in Tenure, then save the 10 KB example dump there. Its hi
 
 `Tenure.exe` runs as a standard user on Windows 10 or 11 x64 with Direct3D 12 or Vulkan graphics. Settings and cached analyses live in your AppData folders by default. To keep them beside the app, place an empty `tenure.portable` file next to the executable. Tenure then uses `TenureData\` in that folder.
 
-The Mac disk image contains one universal app with a Metal renderer. Starting with v0.1.1, the app and disk image carry a Developer ID signature and a stapled Apple notarization ticket so Gatekeeper can verify them offline. The Windows executable is unsigned. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+The Mac disk image contains one universal app with a Metal renderer. Starting with v0.1.1, the app and disk image carry a Developer ID signature and a stapled Apple notarization ticket so Gatekeeper can verify them offline. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 The release workflow builds both downloads from the source in this repository. The Windows executable includes the third-party notices in its resources. The Mac app includes them in `Contents/Resources`. [Release workflow](.github/workflows/release.yml) · [Windows build script](scripts/build-windows.sh) · [macOS build script](scripts/build-macos.sh)
 

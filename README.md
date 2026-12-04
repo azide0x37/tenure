@@ -1,6 +1,4 @@
-<img align="right" src="crates/tenure-app/assets/tenure-256.png" width="92" height="92" alt="Tenure app icon">
-
-# Tenure
+# <img src="crates/tenure-app/assets/tenure-256.png" width="40" height="40" align="middle" alt=""> Tenure
 
 [![Latest release](https://img.shields.io/github/v/release/azide0x37/tenure?label=release&color=5855b6)](https://github.com/azide0x37/tenure/releases/latest)
 [![Release builds](https://github.com/azide0x37/tenure/actions/workflows/release.yml/badge.svg)](https://github.com/azide0x37/tenure/actions/workflows/release.yml)

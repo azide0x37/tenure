@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tenure-core",
+    "crates/tenure-capture",
+    "crates/tenure-watch",
+    "crates/tenure-engine",
+    "crates/tenure-app",
+    "vendor/hprof-analyzer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+tenure-core = { path = "crates/tenure-core" }
+tenure-capture = { path = "crates/tenure-capture" }
+tenure-watch = { path = "crates/tenure-watch" }
+tenure-engine = { path = "crates/tenure-engine" }
+
+thiserror = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+memmap2 = "0.9"
+flate2 = "1"
+notify = "9"
+tempfile = "3"
+
+# Small workspace crates stay quick to rebuild; dependencies (egui, wgpu, the
+# analyzer) are optimized so the debug app animates smoothly and fixture tests
+# on real dumps finish in seconds. No debug info: this machine is short on disk.
+[profile.dev]
+opt-level = 1
+debug = 0
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# The vendored analyzer is a workspace member (so its own tests share this target directory)
+# but is optimized like a dependency.
+[profile.dev.package.hprof-analyzer]
+opt-level = 2
+[profile.dev.package.jvm-hprof]
+opt-level = 2
+[profile.dev.package.blake3-portable]
+opt-level = 2
+
+# Release: speed first (the engine walks multi-gigabyte heaps), then size. Thin LTO with a few
+# codegen units gets most of fat LTO's gain at a fraction of the link time and memory.
+# Unwinding stays on: the engine catches a panic inside a run so the window survives it.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+debug = 0
+panic = "unwind"

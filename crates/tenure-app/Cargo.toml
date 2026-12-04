@@ -1,0 +1,48 @@
+[package]
+name = "tenure-app"
+description = "Tenure: the desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tenure"
+path = "src/main.rs"
+
+[dependencies]
+tenure-core = { workspace = true }
+tenure-capture = { workspace = true }
+tenure-watch = { workspace = true }
+tenure-engine = { workspace = true }
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "accesskit"] }
+# The renderer backends, chosen here instead of through eframe's defaults: Direct3D 12 and
+# Vulkan on Windows, Metal for development on macOS. No OpenGL backend: it is not needed and
+# it would link opengl32 through an import library that a rustup-only toolchain lacks.
+egui-wgpu = { version = "0.38", default-features = false, features = ["macos-window-resize-jitter-fix"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "vulkan", "metal"] }
+egui = "0.38"
+rfd = "0.18"
+# Already in the tree through eframe; used to list graphics adapters in the self-test.
+pollster = "1"
+flate2 = { workspace = true }
+toml = { workspace = true }
+log = { workspace = true }
+
+# The few direct operating-system calls in platform.rs and main.rs. Same windows-sys
+# version as eframe and winit, so it adds no second copy.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

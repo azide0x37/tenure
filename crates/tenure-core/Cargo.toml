@@ -1,0 +1,10 @@
+[package]
+name = "tenure-core"
+description = "Tenure's shared vocabulary: dump kinds, identities, association rules, run and report types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }

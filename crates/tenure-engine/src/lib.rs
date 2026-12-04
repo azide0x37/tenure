@@ -1,0 +1,273 @@
+//! Runs dump instances and answers questions about the results.
+//!
+//! The engine owns two threads. The **worker** takes one run at a time from the queue —
+//! analysis is memory-bound, and the analyzer already parallelises inside a run. The **query**
+//! thread answers interactive questions against finished runs, so inspecting yesterday's event
+//! never waits behind today's. Everything comes back through one sink as [`EngineEvent`]s.
+//! See DESIGN.md §5.
+
+pub mod analysis;
+pub mod cache;
+pub mod demo;
+pub mod memory;
+pub mod model;
+mod pipeline;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use tenure_core::instance::InstanceId;
+use tenure_core::report::RunReport;
+use tenure_core::{JobId, Progress, RunRequest, Stage};
+
+pub use model::{Answer, HeapModel, Query};
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    /// Where generated HPROFs, unwrapped members and disk-backed indexes go.
+    pub cache_dir: PathBuf,
+    /// Produce plausible synthetic results instead of reading files. For interface work and
+    /// screenshots; never set in a release build's default path.
+    pub demo: bool,
+    /// Physical memory the storage choice is based on. `None` reads it from the system.
+    pub physical_memory_bytes: Option<u64>,
+    /// Upper bound for the run directories under `cache_dir`; least recently used go first.
+    pub cache_cap_bytes: u64,
+}
+
+/// `Settings::cache_cap_gib`'s default, in bytes.
+pub const DEFAULT_CACHE_CAP_BYTES: u64 = 30 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+pub enum EngineEvent {
+    Progress { job: JobId, instance: InstanceId, progress: Progress },
+    /// Some of the report is ready (capture facts, then the shallow histogram).
+    Partial { job: JobId, instance: InstanceId, report: Arc<RunReport> },
+    Finished { job: JobId, instance: InstanceId, revision: u32, report: Arc<RunReport> },
+    Failed { job: JobId, instance: InstanceId, revision: u32, error: String },
+    Cancelled { job: JobId, instance: InstanceId },
+    Answer { ticket: u64, job: JobId, answer: Answer },
+}
+
+type Sink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
+type Models = Arc<Mutex<HashMap<JobId, Arc<dyn HeapModel>>>>;
+/// Run directories that must survive pruning: the running job's and every loaded model's.
+type Held = Arc<Mutex<HashMap<JobId, PathBuf>>>;
+
+struct Job {
+    id: JobId,
+    request: RunRequest,
+    cancel: Arc<AtomicBool>,
+}
+
+pub struct Engine {
+    jobs: Sender<Job>,
+    queries: Sender<(u64, JobId, Query)>,
+    cancels: Mutex<HashMap<JobId, (InstanceId, Arc<AtomicBool>)>>,
+    models: Models,
+    held: Held,
+    next_job: AtomicU64,
+    next_ticket: AtomicU64,
+}
+
+impl Engine {
+    /// Start the engine. `sink` is called from engine threads; forward to a channel and wake
+    /// the UI.
+    pub fn start(config: EngineConfig, sink: impl Fn(EngineEvent) + Send + Sync + 'static) -> Engine {
+        let sink: Sink = Arc::new(sink);
+        let models: Models = Arc::new(Mutex::new(HashMap::new()));
+        let held: Held = Arc::new(Mutex::new(HashMap::new()));
+        analysis::prepare(&config.cache_dir);
+        prune(&config, &held);
+
+        let (jobs, job_rx) = mpsc::channel::<Job>();
+        {
+            let (sink, models, config, held) = (sink.clone(), models.clone(), config.clone(), held.clone());
+            thread::Builder::new()
+                .name("tenure-run".into())
+                .spawn(move || {
+                    for job in job_rx {
+                        let instance = job.request.instance;
+                        let revision = job.request.revision;
+                        if job.cancel.load(Ordering::Relaxed) {
+                            sink(EngineEvent::Cancelled { job: job.id, instance });
+                            continue;
+                        }
+                        let emit = {
+                            let sink = sink.clone();
+                            move |event: pipeline::Emit| match event {
+                                pipeline::Emit::Progress(progress) => sink(EngineEvent::Progress { job: job.id, instance, progress }),
+                                pipeline::Emit::Partial(report) => sink(EngineEvent::Partial { job: job.id, instance, report: Arc::new(report) }),
+                            }
+                        };
+                        held.lock().unwrap().insert(job.id, pipeline::run_dir(&config, &job.request, job.id));
+                        // A panic inside a reader fails that run, not the application.
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pipeline::run(&job.request, &config, job.id, &job.cancel, &emit)))
+                            .unwrap_or_else(|panic| {
+                                let what = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
+                                Err(format!("Tenure hit an internal error while reading this dump ({}).", what.unwrap_or_else(|| "no details".into())))
+                            });
+                        // Settle the cache before announcing the outcome, so whoever reacts to
+                        // the event sees the cache as it will stay.
+                        if outcome.is_err() {
+                            held.lock().unwrap().remove(&job.id);
+                        }
+                        prune(&config, &held);
+                        match outcome {
+                            Ok((report, model)) => {
+                                models.lock().unwrap().insert(job.id, model);
+                                sink(EngineEvent::Progress { job: job.id, instance, progress: Progress::new(Stage::Done, Some(1.0), "Done") });
+                                sink(EngineEvent::Finished { job: job.id, instance, revision, report: Arc::new(report) });
+                            }
+                            Err(_) if job.cancel.load(Ordering::Relaxed) => sink(EngineEvent::Cancelled { job: job.id, instance }),
+                            Err(error) => sink(EngineEvent::Failed { job: job.id, instance, revision, error }),
+                        }
+                    }
+                })
+                .expect("spawn run thread");
+        }
+
+        let (queries, query_rx) = mpsc::channel::<(u64, JobId, Query)>();
+        {
+            let (sink, models) = (sink.clone(), models.clone());
+            thread::Builder::new()
+                .name("tenure-query".into())
+                .spawn(move || {
+                    for (ticket, job, query) in query_rx {
+                        let model = models.lock().unwrap().get(&job).cloned();
+                        let answer = match model {
+                            Some(model) => model.answer(&query),
+                            None => Answer::Error("That analysis is no longer loaded.".to_string()),
+                        };
+                        sink(EngineEvent::Answer { ticket, job, answer });
+                    }
+                })
+                .expect("spawn query thread");
+        }
+
+        Engine { jobs, queries, cancels: Mutex::new(HashMap::new()), models, held, next_job: AtomicU64::new(1), next_ticket: AtomicU64::new(1) }
+    }
+
+    /// Queue a run. Any earlier run of the same instance that has not finished is cancelled:
+    /// its inputs are out of date.
+    pub fn submit(&self, request: RunRequest) -> JobId {
+        let id = JobId(self.next_job.fetch_add(1, Ordering::Relaxed));
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut cancels = self.cancels.lock().unwrap();
+            for (instance, flag) in cancels.values() {
+                if *instance == request.instance {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+            cancels.insert(id, (request.instance, cancel.clone()));
+        }
+        let _ = self.jobs.send(Job { id, request, cancel });
+        id
+    }
+
+    pub fn cancel(&self, job: JobId) {
+        if let Some((_, flag)) = self.cancels.lock().unwrap().get(&job) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Ask a question of a finished run. The answer arrives as [`EngineEvent::Answer`] with the
+    /// returned ticket.
+    pub fn ask(&self, job: JobId, query: Query) -> u64 {
+        let ticket = self.next_ticket.fetch_add(1, Ordering::Relaxed);
+        let _ = self.queries.send((ticket, job, query));
+        ticket
+    }
+
+    /// Release a finished run's model (its index can be gigabytes).
+    pub fn forget(&self, job: JobId) {
+        self.models.lock().unwrap().remove(&job);
+        self.cancels.lock().unwrap().remove(&job);
+        self.held.lock().unwrap().remove(&job);
+    }
+}
+
+/// Keep the cache under its cap without touching the running job or any loaded model.
+fn prune(config: &EngineConfig, held: &Held) {
+    let protected: HashSet<PathBuf> = held.lock().unwrap().values().cloned().collect();
+    match cache::prune(&config.cache_dir, config.cache_cap_bytes, &protected) {
+        Ok(pruned) if !pruned.removed.is_empty() => log::info!("Cache: removed {} old runs, {} MB freed", pruned.removed.len(), pruned.freed_bytes / 1_000_000),
+        Ok(_) => {}
+        Err(e) => log::warn!("Cache could not be pruned: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    use tenure_core::{DumpKind, RunInputs, RunOptions};
+
+    fn request(instance: u64) -> RunRequest {
+        RunRequest {
+            instance: InstanceId(instance),
+            revision: 1,
+            inputs: RunInputs { heap: "/dumps/heapdump.20200804.025944.3576.0002.phd".into(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None },
+            options: RunOptions::default(),
+        }
+    }
+
+    #[test]
+    fn a_demo_run_reports_progress_partials_and_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = channel();
+        let engine = Engine::start(EngineConfig { cache_dir: dir.path().into(), demo: true, physical_memory_bytes: None, cache_cap_bytes: DEFAULT_CACHE_CAP_BYTES }, move |e| {
+            let _ = tx.send(e);
+        });
+        let job = engine.submit(request(1));
+        let (mut progress, mut partials, mut finished) = (0, 0, None);
+        while finished.is_none() {
+            match rx.recv_timeout(Duration::from_secs(20)).expect("engine event") {
+                EngineEvent::Progress { .. } => progress += 1,
+                EngineEvent::Partial { .. } => partials += 1,
+                EngineEvent::Finished { job: j, report, .. } => finished = Some((j, report)),
+                other => panic!("{other:?}"),
+            }
+        }
+        let (j, report) = finished.unwrap();
+        assert_eq!(j, job);
+        assert!(progress > 10 && partials >= 2);
+        assert!(report.retained_ready && !report.histogram.is_empty());
+
+        let ticket = engine.ask(job, Query::Dominated { object: None });
+        match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+            EngineEvent::Answer { ticket: t, answer: Answer::Objects(rows), .. } => {
+                assert_eq!(t, ticket);
+                assert!(!rows.is_empty());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn resubmitting_an_instance_cancels_its_earlier_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = channel();
+        let engine = Engine::start(EngineConfig { cache_dir: dir.path().into(), demo: true, physical_memory_bytes: None, cache_cap_bytes: DEFAULT_CACHE_CAP_BYTES }, move |e| {
+            let _ = tx.send(e);
+        });
+        let first = engine.submit(request(7));
+        let second = engine.submit(request(7));
+        let (mut cancelled, mut finished) = (false, false);
+        while !finished {
+            match rx.recv_timeout(Duration::from_secs(20)).unwrap() {
+                EngineEvent::Cancelled { job, .. } => cancelled |= job == first,
+                EngineEvent::Finished { job, .. } => finished = job == second,
+                EngineEvent::Failed { error, .. } => panic!("{error}"),
+                _ => {}
+            }
+        }
+        assert!(cancelled);
+    }
+}

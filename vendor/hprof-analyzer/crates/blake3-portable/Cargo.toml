@@ -1,0 +1,10 @@
+[package]
+name = "blake3-portable"
+version = "0.1.0"
+edition = "2021"
+license = "CC0-1.0 OR Apache-2.0"
+publish = false
+description = "Portable BLAKE3 hashing (the subset of the `blake3` crate API the analyzer uses), pure Rust"
+
+[dependencies]
+rayon = "1.10"

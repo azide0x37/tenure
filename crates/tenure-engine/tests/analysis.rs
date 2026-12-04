@@ -1,0 +1,436 @@
+//! The real pipeline (not the demo) on the workbench's HPROF exports.
+//!
+//! Fixtures live in `browser-test/` in the optional validation corpus. A test whose fixture is
+//! missing prints a note and passes, so the suite runs on machines without the captures.
+//! Expected counts come from the independent HPROF validator in `tenure-capture` and from
+//! `work/heaplens-results.json` (HeapLens' own server run on the OpenJ9 sample).
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use tenure_capture::validate::validate_hprof;
+use tenure_capture::Input;
+use tenure_core::instance::InstanceId;
+use tenure_core::report::{ObjectRow, RunReport};
+use tenure_core::{DumpKind, JobId, RunInputs, RunOptions, RunRequest, Stage};
+use tenure_engine::{Answer, Engine, EngineConfig, EngineEvent, Query, DEFAULT_CACHE_CAP_BYTES};
+
+#[path = "../../../test-support/fixtures.rs"]
+mod fixtures;
+
+fn fixture(name: &str) -> Option<PathBuf> {
+    let path = fixtures::root().join("browser-test").join(name);
+    if path.is_file() {
+        Some(path)
+    } else {
+        eprintln!("note: {} is not present; skipping", path.display());
+        None
+    }
+}
+
+fn request(path: &Path, instance: u64) -> RunRequest {
+    RunRequest {
+        instance: InstanceId(instance),
+        revision: 1,
+        inputs: RunInputs { heap: path.to_path_buf(), heap_kind: DumpKind::Hprof, javacore: None, snap: None, core: None },
+        options: RunOptions::default(),
+    }
+}
+
+struct Harness {
+    engine: Arc<Engine>,
+    events: Receiver<EngineEvent>,
+    cache: tempfile::TempDir,
+}
+
+/// Start a real engine. `memory` overrides physical RAM (a tiny value forces the disk index);
+/// `on_event` runs on the engine thread before the event is queued, so a test can cancel at an
+/// exact point.
+fn start(memory: Option<u64>, cap: u64, on_event: impl Fn(&Engine, &EngineEvent) + Send + Sync + 'static) -> Harness {
+    let cache = tempfile::tempdir().unwrap();
+    start_in(cache, memory, cap, on_event)
+}
+
+fn start_in(cache: tempfile::TempDir, memory: Option<u64>, cap: u64, on_event: impl Fn(&Engine, &EngineEvent) + Send + Sync + 'static) -> Harness {
+    let (tx, events) = channel();
+    let slot: Arc<OnceLock<Arc<Engine>>> = Arc::new(OnceLock::new());
+    let config = EngineConfig { cache_dir: cache.path().to_path_buf(), demo: false, physical_memory_bytes: memory, cache_cap_bytes: cap };
+    let engine = {
+        let slot = slot.clone();
+        Arc::new(Engine::start(config, move |event| {
+            if let Some(engine) = slot.get() {
+                on_event(engine, &event);
+            }
+            let _ = tx.send(event);
+        }))
+    };
+    let _ = slot.set(engine.clone());
+    Harness { engine, events, cache }
+}
+
+#[derive(Default)]
+struct Finished {
+    job: Option<JobId>,
+    report: Option<Arc<RunReport>>,
+    partials: Vec<Arc<RunReport>>,
+    stages: Vec<Stage>,
+    cancelled: bool,
+    failed: Option<String>,
+    elapsed: Duration,
+}
+
+impl Harness {
+    fn run(&self, path: &Path, instance: u64) -> Finished {
+        let started = Instant::now();
+        let job = self.engine.submit(request(path, instance));
+        let mut out = Finished { job: Some(job), ..Default::default() };
+        loop {
+            match self.events.recv_timeout(Duration::from_secs(600)).expect("engine event") {
+                EngineEvent::Progress { progress, job: j, .. } if j == job => {
+                    if out.stages.last() != Some(&progress.stage) {
+                        out.stages.push(progress.stage);
+                    }
+                }
+                EngineEvent::Partial { report, job: j, .. } if j == job => out.partials.push(report),
+                EngineEvent::Finished { report, job: j, .. } if j == job => {
+                    out.report = Some(report);
+                    break;
+                }
+                EngineEvent::Failed { error, job: j, .. } if j == job => {
+                    out.failed = Some(error);
+                    break;
+                }
+                EngineEvent::Cancelled { job: j, .. } if j == job => {
+                    out.cancelled = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.elapsed = started.elapsed();
+        out
+    }
+
+    fn ask(&self, job: JobId, query: Query) -> Answer {
+        let ticket = self.engine.ask(job, query);
+        loop {
+            if let EngineEvent::Answer { ticket: t, answer, .. } = self.events.recv_timeout(Duration::from_secs(120)).expect("answer") {
+                if t == ticket {
+                    return answer;
+                }
+            }
+        }
+    }
+
+    fn objects(&self, job: JobId, query: Query) -> Vec<ObjectRow> {
+        match self.ask(job, query.clone()) {
+            Answer::Objects(rows) => rows,
+            other => panic!("{query:?} gave {other:?}"),
+        }
+    }
+
+    /// Run directories currently in the cache.
+    fn run_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(self.cache.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| tenure_engine::cache::is_run_dir_name(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .collect();
+        dirs.sort();
+        dirs
+    }
+}
+
+fn finished(out: &Finished) -> Arc<RunReport> {
+    if let Some(error) = &out.failed {
+        panic!("run failed: {error}");
+    }
+    assert!(!out.cancelled, "run was cancelled");
+    out.report.clone().expect("report")
+}
+
+/// The validator's counts, read independently of the analyzer.
+fn validator_counts(path: &Path) -> tenure_core::report::Validation {
+    validate_hprof(&Input::open(path).unwrap(), None, &mut |_| Ok(())).unwrap()
+}
+
+fn check_against_validator(name: &str, report: &RunReport) {
+    let path = fixture(name).unwrap();
+    let v = validator_counts(&path);
+    let totals = report.totals.as_ref().unwrap();
+    eprintln!(
+        "{name}: analyzer classes {} instances {} arrays {} roots {} heap {} reachable {:?}; validator classes {} instances {} arrays {}+{} roots {}",
+        totals.classes, totals.instances, totals.arrays, totals.gc_roots, totals.total_heap_size, totals.reachable_heap_size, v.classes, v.instances, v.object_arrays, v.primitive_arrays, v.roots
+    );
+    assert_eq!(totals.instances, v.instances, "{name} instances");
+    assert_eq!(totals.arrays, v.object_arrays + v.primitive_arrays, "{name} arrays");
+    assert_eq!(totals.classes, v.classes, "{name} classes");
+    assert_eq!(totals.gc_roots, v.roots, "{name} GC roots");
+}
+
+fn check_report_shape(name: &str, out: &Finished, report: &RunReport) {
+    // Stages in order, each analysis stage reported.
+    for stage in [Stage::Index, Stage::Edges, Stage::Dominators, Stage::Insights] {
+        assert!(out.stages.contains(&stage), "{name}: no {stage:?} progress in {:?}", out.stages);
+    }
+    let mut sorted = out.stages.clone();
+    sorted.sort();
+    assert_eq!(sorted, out.stages, "{name}: stages out of order");
+
+    // The shallow partial: totals and histogram, no retained sizes yet.
+    let shallow = out.partials.iter().find(|p| p.totals.is_some()).unwrap_or_else(|| panic!("{name}: no shallow partial"));
+    assert!(!shallow.retained_ready && !shallow.histogram.is_empty());
+    assert!(shallow.histogram.iter().all(|row| row.retained.is_none()));
+    assert!(shallow.totals.as_ref().unwrap().reachable_heap_size.is_none());
+    assert_eq!(shallow.totals.as_ref().unwrap().instances, report.totals.as_ref().unwrap().instances);
+
+    // The final report.
+    assert!(report.retained_ready);
+    assert!(report.histogram.iter().all(|row| row.retained.is_some()));
+    assert!(report.histogram.windows(2).all(|w| w[0].retained >= w[1].retained), "{name}: histogram not sorted by retained size");
+    let totals = report.totals.as_ref().unwrap();
+    assert!(totals.reachable_heap_size.unwrap() <= totals.total_heap_size);
+    assert!(report.waste.is_some());
+    let storage = report.storage.as_ref().unwrap();
+    assert!(storage.estimated_index_bytes > 0 && storage.physical_memory_bytes > 0);
+    assert!(report.hprof.is_some());
+}
+
+#[test]
+fn fixtures_match_the_validator_and_recorded_heaplens_results() {
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    for (n, name) in ["web-openj9-sample.hprof", "web-large-v5.hprof", "web-capture.hprof", "web-legacy.hprof"].into_iter().enumerate() {
+        let Some(path) = fixture(name) else { continue };
+        let out = harness.run(&path, n as u64 + 1);
+        let report = finished(&out);
+        eprintln!("{name}: {} ms, storage {:?}", out.elapsed.as_millis(), report.storage);
+        check_report_shape(name, &out, &report);
+        check_against_validator(name, &report);
+        assert_eq!(report.storage.as_ref().unwrap().mode, "memory", "{name} is small enough for memory storage");
+    }
+
+    // HeapLens' own server run on the OpenJ9 sample, recorded by the workbench.
+    let Some(path) = fixture("web-openj9-sample.hprof") else { return };
+    let recorded = fixtures::root().join("heaplens-results.json");
+    let Ok(text) = std::fs::read_to_string(&recorded) else {
+        eprintln!("note: {} is not present; skipping the HeapLens comparison", recorded.display());
+        return;
+    };
+    let recorded: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let summary = &recorded["analysis"]["summary"];
+    let out = harness.run(&path, 10);
+    let report = finished(&out);
+    let totals = report.totals.as_ref().unwrap();
+    assert_eq!(totals.classes, summary["total_classes"].as_u64().unwrap());
+    assert_eq!(totals.instances, summary["total_instances"].as_u64().unwrap());
+    assert_eq!(totals.arrays, summary["total_arrays"].as_u64().unwrap());
+    assert_eq!(totals.gc_roots, summary["total_gc_roots"].as_u64().unwrap());
+    assert_eq!(totals.total_heap_size, summary["total_heap_size"].as_u64().unwrap());
+    assert_eq!(totals.reachable_heap_size, summary["reachable_heap_size"].as_u64());
+    let top = &recorded["analysis"]["class_histogram"][0];
+    assert_eq!(report.histogram[0].class_name, top["class_name"].as_str().unwrap());
+    assert_eq!(report.histogram[0].retained, top["retained_size"].as_u64());
+}
+
+#[test]
+fn every_query_is_answered_on_the_openj9_sample() {
+    let Some(path) = fixture("web-openj9-sample.hprof") else { return };
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let out = harness.run(&path, 1);
+    let report = finished(&out);
+    let job = out.job.unwrap();
+
+    // Dominator tree: top level, then one level down.
+    let top = harness.objects(job, Query::Dominated { object: None });
+    assert!(!top.is_empty());
+    assert!(top.windows(2).all(|w| w[0].retained >= w[1].retained));
+    let parent = top.iter().find(|r| r.has_children).expect("a top-level node with children");
+    let children = harness.objects(job, Query::Dominated { object: Some(parent.id) });
+    assert!(!children.is_empty() && children.iter().all(|c| c.retained <= parent.retained));
+
+    // The workbench's marker objects (heaplens-results.json: payload_referrers, payload_path).
+    let (payload, markers, marker_array) = (4726409792u64, [4726410400u64, 4726410440], 4726410856u64);
+    let referrers: HashSet<u64> = harness.objects(job, Query::Referrers { object: payload }).iter().map(|r| r.id).collect();
+    assert_eq!(referrers, markers.into_iter().collect());
+    let path_rows = harness.objects(job, Query::RootPath { object: payload });
+    assert_eq!(path_rows.last().unwrap().id, payload);
+    assert!(path_rows.iter().all(|r| r.node_type != "SuperRoot"));
+    let ids: Vec<u64> = path_rows.iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec![1, 4660157000, marker_array, markers[0], payload]);
+
+    // Inspect an instance: two reference fields, as HeapLens reported.
+    match harness.ask(job, Query::Inspect { object: markers[0] }) {
+        Answer::Detail(detail) => {
+            assert_eq!(detail.row.class_name, "HeapFixture$Marker");
+            let refs: Vec<(String, Option<u64>)> = detail.fields.iter().map(|f| (f.name.clone(), f.reference)).collect();
+            assert_eq!(refs, vec![("phdRef0".to_string(), Some(4726410440)), ("phdRef1".to_string(), Some(payload))]);
+            assert_eq!(detail.fields[1].type_name, "HeapFixture$Payload");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Inspect an object array: its elements.
+    match harness.ask(job, Query::Inspect { object: marker_array }) {
+        Answer::Detail(detail) => {
+            let elements: HashSet<u64> = detail.fields.iter().filter_map(|f| f.reference).collect();
+            assert!(markers.iter().all(|m| elements.contains(m)), "{:?}", detail.fields);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Inspect a String: decoded text when the PHD carried it, never a failure.
+    let string = harness.objects(job, Query::Instances { class_name: "java.lang.String".into(), limit: 3 });
+    assert_eq!(string.len(), 3);
+    assert!(string.windows(2).all(|w| w[0].retained >= w[1].retained));
+    match harness.ask(job, Query::Inspect { object: string[0].id }) {
+        Answer::Detail(detail) => eprintln!("String 0x{:x} text: {:?}", string[0].id, detail.text),
+        other => panic!("{other:?}"),
+    }
+
+    // Instances by class, in the histogram's own spelling and in the internal one.
+    let busiest = report.histogram.iter().find(|r| r.instances > 10 && !r.class_name.starts_with("class ")).unwrap();
+    let rows = harness.objects(job, Query::Instances { class_name: busiest.class_name.clone(), limit: 7 });
+    assert_eq!(rows.len(), 7);
+    assert!(rows.iter().all(|r| r.class_name == busiest.class_name));
+    let slashed = busiest.class_name.replace('.', "/");
+    assert_eq!(harness.objects(job, Query::Instances { class_name: slashed, limit: 7 }).len(), 7);
+
+    // HeapQL, paged from 0.
+    let sql = "SELECT class_name, instance_count, retained_size FROM class_histogram ORDER BY retained_size DESC";
+    let (first, second) = match (
+        harness.ask(job, Query::HeapQl { text: sql.into(), page: 0, page_size: 5 }),
+        harness.ask(job, Query::HeapQl { text: sql.into(), page: 1, page_size: 5 }),
+    ) {
+        (Answer::Table(a), Answer::Table(b)) => (a, b),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(first.columns, vec!["class_name", "instance_count", "retained_size"]);
+    assert_eq!(first.rows.len(), 5);
+    assert_eq!(first.total_rows, report.histogram.len() as u64);
+    assert_eq!(first.rows[0][0], report.histogram[0].class_name);
+    assert_ne!(first.rows[0], second.rows[0]);
+
+    // Readable errors, not panics.
+    for query in [Query::Inspect { object: 0xdead_beef }, Query::Referrers { object: 0xdead_beef }, Query::RootPath { object: 0xdead_beef }, Query::Dominated { object: Some(0xdead_beef) }, Query::HeapQl { text: "SELEKT nothing".into(), page: 0, page_size: 10 }] {
+        match harness.ask(job, query.clone()) {
+            Answer::Error(message) => assert!(!message.is_empty(), "{query:?}"),
+            other => panic!("{query:?} gave {other:?}"),
+        }
+    }
+    assert_eq!(harness.objects(job, Query::Instances { class_name: "no.such.Class".into(), limit: 5 }), vec![]);
+}
+
+#[test]
+fn a_forced_disk_run_matches_memory_and_survives_pruning_while_loaded() {
+    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let memory = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let in_memory = finished(&memory.run(&path, 1));
+
+    // 1 MiB of "physical memory" sends every index to disk; a zero cap prunes after each run.
+    let disk = start(Some(1 << 20), 0, |_, _| {});
+    let out = disk.run(&path, 1);
+    let on_disk = finished(&out);
+    let storage = on_disk.storage.as_ref().unwrap();
+    assert_eq!(storage.mode, "disk");
+    assert_eq!(storage.physical_memory_bytes, 1 << 20);
+    assert_eq!(on_disk.totals, in_memory.totals);
+    assert_eq!(on_disk.histogram, in_memory.histogram);
+    assert_eq!(on_disk.suspects, in_memory.suspects);
+    assert_eq!(on_disk.waste, in_memory.waste);
+    check_report_shape("web-large-v5 (disk)", &out, &on_disk);
+
+    // The index is on disk, in the run's directory, and the loaded run is not pruned.
+    let job = out.job.unwrap();
+    let dirs = disk.run_dirs();
+    assert_eq!(dirs.len(), 1);
+    assert!(std::fs::read_dir(dirs[0].join("index")).unwrap().count() > 0);
+    let top = disk.objects(job, Query::Dominated { object: None });
+    assert_eq!(top, memory.objects(JobId(1), Query::Dominated { object: None }));
+
+    // Once forgotten, the next run's prune removes it.
+    disk.engine.forget(job);
+    let second = disk.run(&path, 2);
+    finished(&second);
+    assert_eq!(disk.run_dirs(), vec![disk.cache.path().join(format!("i2-r1-j{}", second.job.unwrap().0))]);
+}
+
+#[test]
+fn cancelling_mid_run_stops_promptly_and_leaves_no_index() {
+    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    // Cancel from inside the engine the moment the shallow histogram is published: phase 2 and
+    // the dominator tree are still ahead, and a disk index is half built.
+    let cancelled_at = Arc::new(OnceLock::<Instant>::new());
+    let mark = cancelled_at.clone();
+    let harness = start(Some(1 << 20), DEFAULT_CACHE_CAP_BYTES, move |engine, event| {
+        if let EngineEvent::Partial { job, report, .. } = event {
+            if report.totals.is_some() && mark.set(Instant::now()).is_ok() {
+                engine.cancel(*job);
+            }
+        }
+    });
+    let out = harness.run(&path, 1);
+    assert!(out.cancelled, "run was not cancelled (failed: {:?})", out.failed);
+    let stopped_after = cancelled_at.get().expect("shallow partial seen").elapsed();
+    assert!(stopped_after < Duration::from_secs(2), "took {stopped_after:?} to stop");
+    assert!(!out.stages.contains(&Stage::Dominators), "{:?}", out.stages);
+    assert!(harness.run_dirs().is_empty(), "left behind: {:?}", harness.run_dirs());
+    match harness.ask(out.job.unwrap(), Query::Dominated { object: None }) {
+        Answer::Error(_) => {}
+        other => panic!("{other:?}"),
+    }
+
+    // Cancelling before the run starts is reported too.
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let job = harness.engine.submit(request(&path, 3));
+    harness.engine.cancel(job);
+    loop {
+        match harness.events.recv_timeout(Duration::from_secs(60)).unwrap() {
+            EngineEvent::Cancelled { job: j, .. } if j == job => break,
+            EngineEvent::Finished { job: j, .. } if j == job => panic!("finished despite cancel"),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn engine_start_prunes_old_runs_to_the_cap() {
+    let cache = tempfile::tempdir().unwrap();
+    let old = cache.path().join("i9-r1-j9");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("heap.hprof"), vec![1u8; 256 * 1024]).unwrap();
+    let keep = cache.path().join("resources");
+    std::fs::create_dir_all(&keep).unwrap();
+    let _harness = start_in(cache, None, 64 * 1024, |_, _| {});
+    assert!(!old.exists());
+    assert!(keep.exists());
+}
+
+/// The 321 MB IBM Java 8 export. Run with
+/// `cargo test --release -p tenure-engine --test analysis -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn large_ibm8_capture() {
+    let Some(path) = fixture("web-ibm8.hprof") else { return };
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let out = harness.run(&path, 1);
+    let report = finished(&out);
+    check_report_shape("web-ibm8", &out, &report);
+    check_against_validator("web-ibm8.hprof", &report);
+    let job = out.job.unwrap();
+    let top = harness.objects(job, Query::Dominated { object: None });
+    let started = Instant::now();
+    let _ = harness.objects(job, Query::RootPath { object: top[0].id });
+    let instances = harness.objects(job, Query::Instances { class_name: report.histogram[1].class_name.clone(), limit: 50 });
+    eprintln!(
+        "web-ibm8: analysis {:.2} s, storage {:?}, {} suspects, top class {} ({:?} retained); two queries {} ms ({} instances)",
+        out.elapsed.as_secs_f64(),
+        report.storage,
+        report.suspects.len(),
+        report.histogram[0].class_name,
+        report.histogram[0].retained,
+        started.elapsed().as_millis(),
+        instances.len()
+    );
+}

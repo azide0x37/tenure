@@ -1,0 +1,1307 @@
+{
+ "signatures": {
+  "browser-test/capture/Snap.20261204.101333.82225.0003.trc": {
+   "kind": "Snap",
+   "head": "55 54 54 48 18 0e 00 00 05 00 00 00 00 00 00 00",
+   "size": 208408,
+   "classify": "snap"
+  },
+  "browser-test/capture/heapdump.20261204.101333.82225.0001.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 197866,
+   "classify": "phd"
+  },
+  "browser-test/capture/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "30 53 45 43 54 49 4f 4e 20 20 20 20 20 20 20 54",
+   "size": 170870,
+   "classify": "java"
+  },
+  "browser-test/ebcdic/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "f0 e2 c5 c3 e3 c9 d6 d5 40 40 40 40 40 40 40 e3",
+   "size": 170870,
+   "classify": "java"
+  },
+  "browser-test/heapdump.20261204.101333.82225.0001.phd.gz": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 13 ec bd 0f 5c 54 d7",
+   "size": 87755,
+   "classify": "phd"
+  },
+  "browser-test/ibm8/Snap.20200804.025944.3576.0006.trc": {
+   "kind": "Snap",
+   "head": "55 54 54 48 54 0c 00 00 05 00 00 00 00 00 00 00",
+   "size": 765012,
+   "classify": "snap"
+  },
+  "browser-test/ibm8/javacore.20200804.025944.3576.0004.txt": {
+   "kind": "javacore text",
+   "head": "30 53 45 43 54 49 4f 4e 20 20 20 20 20 20 20 54",
+   "size": 2677216,
+   "classify": "java"
+  },
+  "browser-test/renamed.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 197866,
+   "classify": "phd"
+  },
+  "revision-test/fixtures/AIX/check.hprof": {
+   "kind": "HPROF",
+   "head": "4a 41 56 41 20 50 52 4f 46 49 4c 45 20 31 2e 30",
+   "size": 960,
+   "classify": ""
+  },
+  "revision-test/fixtures/AIX/core.20200101.120000.123.0002.dmp": {
+   "kind": "AIX core",
+   "head": "00 00 00 00 0f ee dd b2 00 00 00 00 00 00 02 00",
+   "size": 28672,
+   "classify": "core"
+  },
+  "revision-test/fixtures/AIX/heapdump.20200101.120000.123.0001.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 137,
+   "classify": "phd"
+  },
+  "revision-test/fixtures/FB/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "f0 e2 c5 c3 e3 c9 d6 d5 40 40 40 40 40 40 40 e3",
+   "size": 1113600,
+   "classify": "java"
+  },
+  "revision-test/fixtures/RDW/Snap.20261204.101333.82225.0003.trc": {
+   "kind": "unknown",
+   "head": "10 04 00 00 55 54 54 48 18 0e 00 00 05 00 00 00",
+   "size": 208612,
+   "classify": "snap"
+  },
+  "revision-test/fixtures/RDW/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "00 32 00 00 f0 e2 c5 c3 e3 c9 d6 d5 40 40 40 40",
+   "size": 177408,
+   "classify": "java"
+  },
+  "revision-test/fixtures/UTF16BE/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "fe ff 00 54 00 72 00 61 00 6e 00 73 00 66 00 65",
+   "size": 346132,
+   "classify": "java"
+  },
+  "revision-test/fixtures/UTF16LE/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "ff fe 54 00 72 00 61 00 6e 00 73 00 66 00 65 00",
+   "size": 346132,
+   "classify": "java"
+  },
+  "revision-test/fixtures/VB/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "javacore text",
+   "head": "01 bc 00 00 00 32 00 00 f0 e2 c5 c3 e3 c9 d6 d5",
+   "size": 178500,
+   "classify": "java"
+  },
+  "revision-test/fixtures/capture.tar.gz": {
+   "kind": "gzip",
+   "head": "1f 8b 08 08 cc f8 12 6b 00 ff 63 61 70 74 75 72",
+   "size": 124393,
+   "classify": ""
+  },
+  "revision-test/fixtures/capture.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 b0 51 84 5d 06 12",
+   "size": 124181,
+   "classify": ""
+  },
+  "revision-test/fixtures/formatted/Snap.20261204.101333.82225.0003.trc": {
+   "kind": "unknown",
+   "head": "54 72 61 63 65 20 53 75 6d 6d 61 72 79 0a 41 63",
+   "size": 81,
+   "classify": "snap"
+  },
+  "revision-test/fixtures/gzip-hidden/Snap.20261204.101333.82225.0003.trc": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 ff ed 9d 09 7c 14 45",
+   "size": 11838,
+   "classify": "snap"
+  },
+  "revision-test/fixtures/gzip-hidden/javacore.20261204.101333.82225.0002.txt": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 ff ed bd 6b 77 db 38",
+   "size": 24124,
+   "classify": "java"
+  },
+  "revision-test/fixtures/short.hprof": {
+   "kind": "HPROF",
+   "head": "4a 41 56 41 20 50 52 4f 46 49 4c 45 20 31 2e 30",
+   "size": 919824,
+   "classify": ""
+  },
+  "revision-test/fixtures/wrong.trc": {
+   "kind": "XZ",
+   "head": "fd 37 7a 58 5a 00 00 00 00 00 00 00 00 00 00 00",
+   "size": 806,
+   "classify": "snap"
+  },
+  "revision-test/fixtures/zOS-RDW/check.hprof": {
+   "kind": "HPROF",
+   "head": "4a 41 56 41 20 50 52 4f 46 49 4c 45 20 31 2e 30",
+   "size": 960,
+   "classify": ""
+  },
+  "revision-test/fixtures/zOS-RDW/core.20200101.120000.123.0002.dmp": {
+   "kind": "z/OS dump",
+   "head": "10 44 00 00 c4 d9 f2 40 00 00 00 00 00 00 00 00",
+   "size": 29148,
+   "classify": "core"
+  },
+  "revision-test/fixtures/zOS-RDW/heapdump.20200101.120000.123.0001.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 138,
+   "classify": "phd"
+  },
+  "revision-test/fixtures/zOS-VB/check.hprof": {
+   "kind": "HPROF",
+   "head": "4a 41 56 41 20 50 52 4f 46 49 4c 45 20 31 2e 30",
+   "size": 960,
+   "classify": ""
+  },
+  "revision-test/fixtures/zOS-VB/core.20200101.120000.123.0002.dmp": {
+   "kind": "z/OS dump",
+   "head": "71 e0 00 00 10 44 00 00 c4 d9 f2 40 00 00 00 00",
+   "size": 29152,
+   "classify": "core"
+  },
+  "revision-test/fixtures/zOS-VB/heapdump.20200101.120000.123.0001.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 138,
+   "classify": "phd"
+  },
+  "revision-test/fixtures/zOS/check.hprof": {
+   "kind": "HPROF",
+   "head": "4a 41 56 41 20 50 52 4f 46 49 4c 45 20 31 2e 30",
+   "size": 960,
+   "classify": ""
+  },
+  "revision-test/fixtures/zOS/core.20200101.120000.123.0002.dmp": {
+   "kind": "z/OS dump",
+   "head": "c4 d9 f2 40 00 00 00 00 00 00 00 00 00 00 00 07",
+   "size": 29120,
+   "classify": "core"
+  },
+  "revision-test/fixtures/zOS/heapdump.20200101.120000.123.0001.phd": {
+   "kind": "PHD",
+   "head": "00 12 70 6f 72 74 61 62 6c 65 20 68 65 61 70 20",
+   "size": 138,
+   "classify": "phd"
+  },
+  "synthetic/badcrc.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 d2 04",
+   "size": 154,
+   "classify": ""
+  },
+  "synthetic/badsum.tar": {
+   "kind": "tar",
+   "head": "48 65 61 70 64 75 6d 70 2e 70 68 64 00 00 00 00",
+   "size": 2048,
+   "classify": ""
+  },
+  "synthetic/bomb-ish.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 72 02",
+   "size": 333,
+   "classify": ""
+  },
+  "synthetic/bz.phd": {
+   "kind": "bzip2",
+   "head": "42 5a 68 39 31 41 59 26 53 59",
+   "size": 10,
+   "classify": "phd"
+  },
+  "synthetic/deep.phd.gz": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 13 01 79 00 86 ff 1f",
+   "size": 144,
+   "classify": "phd"
+  },
+  "synthetic/deflate64.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 9a e2",
+   "size": 1047,
+   "classify": ""
+  },
+  "synthetic/encrypted.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 01 00 08 00 00 00 00 00 9a e2",
+   "size": 154,
+   "classify": ""
+  },
+  "synthetic/gz-in-tar.tar.gz": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 13 cb 48 4d 2c 48 29",
+   "size": 174,
+   "classify": ""
+  },
+  "synthetic/gz-in-zip.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 71 96",
+   "size": 408,
+   "classify": ""
+  },
+  "synthetic/longname.tar": {
+   "kind": "tar",
+   "head": "2e 2f 2e 2f 40 4c 6f 6e 67 4c 69 6e 6b 00 00 00",
+   "size": 6656,
+   "classify": ""
+  },
+  "synthetic/macosx.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 00 00 00 00 00 00 39 9c",
+   "size": 374,
+   "classify": ""
+  },
+  "synthetic/nested.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 00 00 00 00 00 00 5b 32",
+   "size": 270,
+   "classify": ""
+  },
+  "synthetic/nocomment.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 9a e2",
+   "size": 40,
+   "classify": ""
+  },
+  "synthetic/ok.phd.gz.gz": {
+   "kind": "gzip",
+   "head": "1f 8b 08 00 00 00 00 00 00 13 93 ef e6 60 00 03",
+   "size": 65,
+   "classify": ""
+  },
+  "synthetic/oversize.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 9a e2",
+   "size": 154,
+   "classify": ""
+  },
+  "synthetic/prefix.tar": {
+   "kind": "tar",
+   "head": "68 65 61 70 64 75 6d 70 2e 70 68 64 00 00 00 00",
+   "size": 2048,
+   "classify": ""
+  },
+  "synthetic/single-other.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 9a e2",
+   "size": 152,
+   "classify": ""
+  },
+  "synthetic/stored.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 00 00 00 00 00 00 9a e2",
+   "size": 1433,
+   "classify": ""
+  },
+  "synthetic/traversal.tar": {
+   "kind": "tar",
+   "head": "2e 2e 2f 2e 2e 2f 65 76 69 6c 2f 6a 61 76 61 63",
+   "size": 4096,
+   "classify": ""
+  },
+  "synthetic/truncated.tar": {
+   "kind": "tar",
+   "head": "68 65 61 70 64 75 6d 70 2e 70 68 64 00 00 00 00",
+   "size": 520,
+   "classify": ""
+  },
+  "synthetic/two-phd.zip": {
+   "kind": "ZIP",
+   "head": "50 4b 03 04 14 00 00 00 08 00 00 00 00 00 9a e2",
+   "size": 258,
+   "classify": ""
+  },
+  "synthetic/xz.phd": {
+   "kind": "XZ",
+   "head": "fd 37 7a 58 5a 00 00 04",
+   "size": 8,
+   "classify": "phd"
+  }
+ },
+ "unwrap": {
+  "browser-test/capture/Snap.20261204.101333.82225.0003.trc#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 208408,
+   "crc": "227f0a8f",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/capture/heapdump.20261204.101333.82225.0001.phd#phd": {
+   "name": "heapdump.20261204.101333.82225.0001.phd",
+   "size": 197866,
+   "crc": "ee2fc46d",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/capture/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 170870,
+   "crc": "7a761206",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/ebcdic/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 170870,
+   "crc": "c1921eee",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/heapdump.20261204.101333.82225.0001.phd.gz#phd": {
+   "name": "heapdump.20261204.101333.82225.0001.phd",
+   "size": 197866,
+   "crc": "ee2fc46d",
+   "notes": [
+    "heapdump.20261204.101333.82225.0001.phd.gz · gzip"
+   ],
+   "extra": {}
+  },
+  "browser-test/ibm8/Snap.20200804.025944.3576.0006.trc#snap": {
+   "name": "Snap.20200804.025944.3576.0006.trc",
+   "size": 765012,
+   "crc": "3b4b0144",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/ibm8/javacore.20200804.025944.3576.0004.txt#java": {
+   "name": "javacore.20200804.025944.3576.0004.txt",
+   "size": 2677216,
+   "crc": "2c05b04d",
+   "notes": [],
+   "extra": {}
+  },
+  "browser-test/renamed.phd#phd": {
+   "name": "renamed.phd",
+   "size": 197866,
+   "crc": "ee2fc46d",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/AIX/check.hprof#phd": {
+   "name": "check.hprof",
+   "size": 960,
+   "crc": "bdcc4610",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/AIX/core.20200101.120000.123.0002.dmp#core": {
+   "name": "core.20200101.120000.123.0002.dmp",
+   "size": 28672,
+   "crc": "0b57ba66",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/AIX/heapdump.20200101.120000.123.0001.phd#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 137,
+   "crc": "dbdc20b9",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/FB/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 1113600,
+   "crc": "6faa454a",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/RDW/Snap.20261204.101333.82225.0003.trc#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 208612,
+   "crc": "0975c42e",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/RDW/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 177408,
+   "crc": "c4c9512c",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/UTF16BE/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 346132,
+   "crc": "d666abce",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/UTF16LE/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 346132,
+   "crc": "f2b5eb8c",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/VB/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 178500,
+   "crc": "2bef76c5",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/capture.tar.gz#core": {
+   "error": "capture.tar contains 0 candidate core files. Select a single capture member locally.",
+   "notes": [
+    "capture.tar.gz · gzip"
+   ]
+  },
+  "revision-test/fixtures/capture.tar.gz#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 170870,
+   "crc": "7a761206",
+   "notes": [
+    "capture.tar.gz · gzip",
+    "capture.tar · folder/javacore.20261204.101333.82225.0002.txt"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/capture.tar.gz#phd": {
+   "name": "heapdump.20261204.101333.82225.0001.phd",
+   "size": 197866,
+   "crc": "ee2fc46d",
+   "notes": [
+    "capture.tar.gz · gzip",
+    "capture.tar · folder/heapdump.20261204.101333.82225.0001.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.20261204.101333.82225.0002.txt",
+     "size": 170870,
+     "crc": "7a761206"
+    },
+    "snap": {
+     "name": "Snap.20261204.101333.82225.0003.trc",
+     "size": 208408,
+     "crc": "227f0a8f"
+    }
+   }
+  },
+  "revision-test/fixtures/capture.tar.gz#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 208408,
+   "crc": "227f0a8f",
+   "notes": [
+    "capture.tar.gz · gzip",
+    "capture.tar · folder/Snap.20261204.101333.82225.0003.trc"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/capture.zip#core": {
+   "error": "capture.zip contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "revision-test/fixtures/capture.zip#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 170870,
+   "crc": "7a761206",
+   "notes": [
+    "capture.zip · folder/javacore.20261204.101333.82225.0002.txt"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/capture.zip#phd": {
+   "name": "heapdump.20261204.101333.82225.0001.phd",
+   "size": 197866,
+   "crc": "ee2fc46d",
+   "notes": [
+    "capture.zip · folder/heapdump.20261204.101333.82225.0001.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.20261204.101333.82225.0002.txt",
+     "size": 170870,
+     "crc": "7a761206"
+    },
+    "snap": {
+     "name": "Snap.20261204.101333.82225.0003.trc",
+     "size": 208408,
+     "crc": "227f0a8f"
+    }
+   }
+  },
+  "revision-test/fixtures/capture.zip#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 208408,
+   "crc": "227f0a8f",
+   "notes": [
+    "capture.zip · folder/Snap.20261204.101333.82225.0003.trc"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/formatted/Snap.20261204.101333.82225.0003.trc#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 81,
+   "crc": "2ccc081a",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/gzip-hidden/Snap.20261204.101333.82225.0003.trc#snap": {
+   "name": "Snap.20261204.101333.82225.0003.trc",
+   "size": 208408,
+   "crc": "227f0a8f",
+   "notes": [
+    "Snap.20261204.101333.82225.0003.trc · gzip"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/gzip-hidden/javacore.20261204.101333.82225.0002.txt#java": {
+   "name": "javacore.20261204.101333.82225.0002.txt",
+   "size": 170870,
+   "crc": "7a761206",
+   "notes": [
+    "javacore.20261204.101333.82225.0002.txt · gzip"
+   ],
+   "extra": {}
+  },
+  "revision-test/fixtures/short.hprof#phd": {
+   "name": "short.hprof",
+   "size": 919824,
+   "crc": "ad813ef0",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/wrong.trc#snap": {
+   "error": "Detected XZ compression in wrong.trc. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "revision-test/fixtures/zOS-RDW/check.hprof#phd": {
+   "name": "check.hprof",
+   "size": 960,
+   "crc": "e60c70a4",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS-RDW/core.20200101.120000.123.0002.dmp#core": {
+   "name": "core.20200101.120000.123.0002.dmp",
+   "size": 29148,
+   "crc": "cd56542e",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS-RDW/heapdump.20200101.120000.123.0001.phd#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 138,
+   "crc": "a0a71ff5",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS-VB/check.hprof#phd": {
+   "name": "check.hprof",
+   "size": 960,
+   "crc": "e60c70a4",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS-VB/core.20200101.120000.123.0002.dmp#core": {
+   "name": "core.20200101.120000.123.0002.dmp",
+   "size": 29152,
+   "crc": "a68c2268",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS-VB/heapdump.20200101.120000.123.0001.phd#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 138,
+   "crc": "a0a71ff5",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS/check.hprof#phd": {
+   "name": "check.hprof",
+   "size": 960,
+   "crc": "e60c70a4",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS/core.20200101.120000.123.0002.dmp#core": {
+   "name": "core.20200101.120000.123.0002.dmp",
+   "size": 29120,
+   "crc": "b246eea0",
+   "notes": [],
+   "extra": {}
+  },
+  "revision-test/fixtures/zOS/heapdump.20200101.120000.123.0001.phd#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 138,
+   "crc": "a0a71ff5",
+   "notes": [],
+   "extra": {}
+  },
+  "synthetic/badcrc.zip#core": {
+   "error": "ZIP member size or CRC mismatch.",
+   "notes": [
+    "badcrc.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/badcrc.zip#java": {
+   "error": "ZIP member size or CRC mismatch.",
+   "notes": [
+    "badcrc.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/badcrc.zip#phd": {
+   "error": "ZIP member size or CRC mismatch.",
+   "notes": [
+    "badcrc.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/badcrc.zip#snap": {
+   "error": "ZIP member size or CRC mismatch.",
+   "notes": [
+    "badcrc.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/badsum.tar#core": {
+   "error": "Invalid tar header checksum.",
+   "notes": []
+  },
+  "synthetic/badsum.tar#java": {
+   "error": "Invalid tar header checksum.",
+   "notes": []
+  },
+  "synthetic/badsum.tar#phd": {
+   "error": "Invalid tar header checksum.",
+   "notes": []
+  },
+  "synthetic/badsum.tar#snap": {
+   "error": "Invalid tar header checksum.",
+   "notes": []
+  },
+  "synthetic/bomb-ish.zip#core": {
+   "name": "javacore.txt",
+   "size": 200000,
+   "crc": "51bf0272",
+   "notes": [
+    "bomb-ish.zip · javacore.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/bomb-ish.zip#java": {
+   "name": "javacore.txt",
+   "size": 200000,
+   "crc": "51bf0272",
+   "notes": [
+    "bomb-ish.zip · javacore.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/bomb-ish.zip#phd": {
+   "name": "javacore.txt",
+   "size": 200000,
+   "crc": "51bf0272",
+   "notes": [
+    "bomb-ish.zip · javacore.txt"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.txt",
+     "size": 200000,
+     "crc": "51bf0272"
+    }
+   }
+  },
+  "synthetic/bomb-ish.zip#snap": {
+   "name": "javacore.txt",
+   "size": 200000,
+   "crc": "51bf0272",
+   "notes": [
+    "bomb-ish.zip · javacore.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/bz.phd#core": {
+   "error": "Detected bzip2 compression in bz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/bz.phd#java": {
+   "error": "Detected bzip2 compression in bz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/bz.phd#phd": {
+   "error": "Detected bzip2 compression in bz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/bz.phd#snap": {
+   "error": "Detected bzip2 compression in bz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/deep.phd.gz#core": {
+   "error": "Too many nested capture containers.",
+   "notes": [
+    "deep.phd.gz · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip"
+   ]
+  },
+  "synthetic/deep.phd.gz#java": {
+   "error": "Too many nested capture containers.",
+   "notes": [
+    "deep.phd.gz · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip"
+   ]
+  },
+  "synthetic/deep.phd.gz#phd": {
+   "error": "Too many nested capture containers.",
+   "notes": [
+    "deep.phd.gz · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip"
+   ]
+  },
+  "synthetic/deep.phd.gz#snap": {
+   "error": "Too many nested capture containers.",
+   "notes": [
+    "deep.phd.gz · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip",
+    "deep.phd · gzip"
+   ]
+  },
+  "synthetic/deflate64.zip#core": {
+   "error": "deflate64.zip contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/deflate64.zip#java": {
+   "name": "javacore.20200101.120000.123.0003.txt",
+   "size": 1063,
+   "crc": "af8ee54a",
+   "notes": [
+    "deflate64.zip · javacore.20200101.120000.123.0003.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/deflate64.zip#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "deflate64.zip · heapdump.20200101.120000.123.0001.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.20200101.120000.123.0003.txt",
+     "size": 1063,
+     "crc": "af8ee54a"
+    }
+   }
+  },
+  "synthetic/deflate64.zip#snap": {
+   "error": "deflate64.zip contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/encrypted.zip#core": {
+   "error": "Encrypted ZIP member. Select its decrypted local file.",
+   "notes": [
+    "encrypted.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/encrypted.zip#java": {
+   "error": "Encrypted ZIP member. Select its decrypted local file.",
+   "notes": [
+    "encrypted.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/encrypted.zip#phd": {
+   "error": "Encrypted ZIP member. Select its decrypted local file.",
+   "notes": [
+    "encrypted.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/encrypted.zip#snap": {
+   "error": "Encrypted ZIP member. Select its decrypted local file.",
+   "notes": [
+    "encrypted.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/gz-in-tar.tar.gz#core": {
+   "name": "core.dmp",
+   "size": 8,
+   "crc": "1b98f288",
+   "notes": [
+    "gz-in-tar.tar.gz · gzip",
+    "gz-in-tar.tar · core.dmp"
+   ],
+   "extra": {}
+  },
+  "synthetic/gz-in-tar.tar.gz#java": {
+   "error": "gz-in-tar.tar contains 0 candidate java files. Select a single capture member locally.",
+   "notes": [
+    "gz-in-tar.tar.gz · gzip"
+   ]
+  },
+  "synthetic/gz-in-tar.tar.gz#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "gz-in-tar.tar.gz · gzip",
+    "gz-in-tar.tar · heapdump.phd.gz",
+    "heapdump.phd.gz · gzip"
+   ],
+   "extra": {
+    "core": {
+     "name": "core.dmp",
+     "size": 8,
+     "crc": "1b98f288"
+    }
+   }
+  },
+  "synthetic/gz-in-tar.tar.gz#snap": {
+   "error": "gz-in-tar.tar contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": [
+    "gz-in-tar.tar.gz · gzip"
+   ]
+  },
+  "synthetic/gz-in-zip.zip#core": {
+   "error": "gz-in-zip.zip contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/gz-in-zip.zip#java": {
+   "error": "gz-in-zip.zip contains 0 candidate java files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/gz-in-zip.zip#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "gz-in-zip.zip · heapdump.20200101.120000.123.0001.phd.gz",
+    "heapdump.20200101.120000.123.0001.phd.gz · gzip"
+   ],
+   "extra": {
+    "snap": {
+     "name": "Snap.20200101.120000.123.0004.trc",
+     "size": 39,
+     "crc": "c4209108"
+    }
+   }
+  },
+  "synthetic/gz-in-zip.zip#snap": {
+   "name": "Snap.20200101.120000.123.0004.trc",
+   "size": 39,
+   "crc": "c4209108",
+   "notes": [
+    "gz-in-zip.zip · Snap.20200101.120000.123.0004.trc"
+   ],
+   "extra": {}
+  },
+  "synthetic/longname.tar#core": {
+   "error": "longname.tar contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/longname.tar#java": {
+   "name": "javacore.txt",
+   "size": 1063,
+   "crc": "af8ee54a",
+   "notes": [
+    "longname.tar · p/javacore.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/longname.tar#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "longname.tar · a/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/heapdump.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.txt",
+     "size": 1063,
+     "crc": "af8ee54a"
+    }
+   }
+  },
+  "synthetic/longname.tar#snap": {
+   "error": "longname.tar contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/macosx.zip#core": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "macosx.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/macosx.zip#java": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "macosx.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/macosx.zip#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "macosx.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/macosx.zip#snap": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "macosx.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/nested.zip#core": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "nested.zip · inner.zip",
+    "inner.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/nested.zip#java": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "nested.zip · inner.zip",
+    "inner.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/nested.zip#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "nested.zip · inner.zip",
+    "inner.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/nested.zip#snap": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "nested.zip · inner.zip",
+    "inner.zip · heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/nocomment.zip#core": {
+   "error": "The ZIP end-of-directory is missing. Check that the transfer finished.",
+   "notes": []
+  },
+  "synthetic/nocomment.zip#java": {
+   "error": "The ZIP end-of-directory is missing. Check that the transfer finished.",
+   "notes": []
+  },
+  "synthetic/nocomment.zip#phd": {
+   "error": "The ZIP end-of-directory is missing. Check that the transfer finished.",
+   "notes": []
+  },
+  "synthetic/nocomment.zip#snap": {
+   "error": "The ZIP end-of-directory is missing. Check that the transfer finished.",
+   "notes": []
+  },
+  "synthetic/ok.phd.gz.gz#core": {
+   "name": "ok.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "ok.phd.gz.gz · gzip",
+    "ok.phd.gz · gzip"
+   ],
+   "extra": {}
+  },
+  "synthetic/ok.phd.gz.gz#java": {
+   "name": "ok.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "ok.phd.gz.gz · gzip",
+    "ok.phd.gz · gzip"
+   ],
+   "extra": {}
+  },
+  "synthetic/ok.phd.gz.gz#phd": {
+   "name": "ok.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "ok.phd.gz.gz · gzip",
+    "ok.phd.gz · gzip"
+   ],
+   "extra": {}
+  },
+  "synthetic/ok.phd.gz.gz#snap": {
+   "name": "ok.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "ok.phd.gz.gz · gzip",
+    "ok.phd.gz · gzip"
+   ],
+   "extra": {}
+  },
+  "synthetic/oversize.zip#core": {
+   "error": "ZIP member exceeds its declared size.",
+   "notes": [
+    "oversize.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/oversize.zip#java": {
+   "error": "ZIP member exceeds its declared size.",
+   "notes": [
+    "oversize.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/oversize.zip#phd": {
+   "error": "ZIP member exceeds its declared size.",
+   "notes": [
+    "oversize.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/oversize.zip#snap": {
+   "error": "ZIP member exceeds its declared size.",
+   "notes": [
+    "oversize.zip · heapdump.phd"
+   ]
+  },
+  "synthetic/prefix.tar#core": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "prefix.tar · some/dir/heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/prefix.tar#java": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "prefix.tar · some/dir/heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/prefix.tar#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "prefix.tar · some/dir/heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/prefix.tar#snap": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "prefix.tar · some/dir/heapdump.phd"
+   ],
+   "extra": {}
+  },
+  "synthetic/single-other.zip#core": {
+   "name": "renamed.bin",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "single-other.zip · renamed.bin"
+   ],
+   "extra": {}
+  },
+  "synthetic/single-other.zip#java": {
+   "name": "renamed.bin",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "single-other.zip · renamed.bin"
+   ],
+   "extra": {}
+  },
+  "synthetic/single-other.zip#phd": {
+   "name": "renamed.bin",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "single-other.zip · renamed.bin"
+   ],
+   "extra": {}
+  },
+  "synthetic/single-other.zip#snap": {
+   "name": "renamed.bin",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "single-other.zip · renamed.bin"
+   ],
+   "extra": {}
+  },
+  "synthetic/stored.zip#core": {
+   "error": "stored.zip contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/stored.zip#java": {
+   "name": "javacore.20200101.120000.123.0003.txt",
+   "size": 1063,
+   "crc": "af8ee54a",
+   "notes": [
+    "stored.zip · dir/javacore.20200101.120000.123.0003.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/stored.zip#phd": {
+   "name": "heapdump.20200101.120000.123.0001.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "stored.zip · dir/heapdump.20200101.120000.123.0001.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.20200101.120000.123.0003.txt",
+     "size": 1063,
+     "crc": "af8ee54a"
+    }
+   }
+  },
+  "synthetic/stored.zip#snap": {
+   "error": "stored.zip contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/traversal.tar#core": {
+   "error": "traversal.tar contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/traversal.tar#java": {
+   "name": "javacore.20200101.120000.123.0003.txt",
+   "size": 1063,
+   "crc": "af8ee54a",
+   "notes": [
+    "traversal.tar · ../../evil/javacore.20200101.120000.123.0003.txt"
+   ],
+   "extra": {}
+  },
+  "synthetic/traversal.tar#phd": {
+   "name": "heapdump.phd",
+   "size": 32,
+   "crc": "56b2e29a",
+   "notes": [
+    "traversal.tar · /abs/heapdump.phd"
+   ],
+   "extra": {
+    "java": {
+     "name": "javacore.20200101.120000.123.0003.txt",
+     "size": 1063,
+     "crc": "af8ee54a"
+    }
+   }
+  },
+  "synthetic/traversal.tar#snap": {
+   "error": "traversal.tar contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/truncated.tar#core": {
+   "error": "Truncated tar entry.",
+   "notes": []
+  },
+  "synthetic/truncated.tar#java": {
+   "error": "Truncated tar entry.",
+   "notes": []
+  },
+  "synthetic/truncated.tar#phd": {
+   "error": "Truncated tar entry.",
+   "notes": []
+  },
+  "synthetic/truncated.tar#snap": {
+   "error": "Truncated tar entry.",
+   "notes": []
+  },
+  "synthetic/two-phd.zip#core": {
+   "error": "two-phd.zip contains 0 candidate core files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/two-phd.zip#java": {
+   "error": "two-phd.zip contains 0 candidate java files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/two-phd.zip#phd": {
+   "error": "two-phd.zip contains 2 candidate phd files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/two-phd.zip#snap": {
+   "error": "two-phd.zip contains 0 candidate snap files. Select a single capture member locally.",
+   "notes": []
+  },
+  "synthetic/xz.phd#core": {
+   "error": "Detected XZ compression in xz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/xz.phd#java": {
+   "error": "Detected XZ compression in xz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/xz.phd#phd": {
+   "error": "Detected XZ compression in xz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  },
+  "synthetic/xz.phd#snap": {
+   "error": "Detected XZ compression in xz.phd. Extract the original member locally and select it again.",
+   "notes": []
+  }
+ },
+ "synthetic": {
+  "stored.zip": "504b0304140000000000000000009ae2b2562000000020000000290000006469722f6865617064756d702e32303230303130312e3132303030302e3132332e303030312e7068640012706f727461626c6520686561702064756d70000000060000000501020203504b0304140000000000000000004ae58eaf2704000027040000290000006469722f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e7478743053454354494f4e202020202020205449544c4520737562636f6d706f6e656e742064756d7020726f7574696e650a4e554c4c20202020202020202020203d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d0a315449534947494e464f202020202044756d702052657175657374656420427920557365722028303031303030303029205468726f75676820636f6d2e69626d2e6a766d2e44756d702e6a61766144756d700a3154494441544554494d4520202020446174653a20323032302f30312f30312061742031323a30303a30303a3030300a31544946494c454e414d45202020204a617661636f72652066696c656e616d653a202020202f746d702f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e7478740a3053454354494f4e20202020202020454e56494e464f20737562636f6d706f6e656e742064756d7020726f7574696e650a3143494a41564156455253494f4e204a524520312e382e30204c696e757820616d6436342d363420286275696c6420382e302e362e3131202d2070786136343830737236667031312d32303230303432345f303128535236204650313129290a31434950524f43455353494420202050726f636573732049443a20313233202830783742290a3053454354494f4e202020202020205448524541445320737562636f6d706f6e656e742064756d7020726f7574696e650a33584d544852454144494e464f202020202020226d61696e22204a39564d5468726561643a3078303030303030303030313233343530302c206a6176612f6c616e672f5468726561643a3078303030303030303046464630303031302c2073746174653a522c207072696f3d350a345845535441434b5452414345202020202020202020202020202020206174206a6176612f6c616e672f4f626a6563742e77616974284e6174697665204d6574686f64290a345845535441434b545241434520202020202020202020202020202020617420636f6d2f6578616d706c652f4170702e72756e284170702e6a6176613a343228436f6d70696c656420436f646529290a3053454354494f4e20202020202020434c415353455320737562636f6d706f6e656e742064756d7020726f7574696e650a32434c54455854434c4c4f41442020094c6f616465722073756e2f6d6973632f4c61756e6368657224417070436c6173734c6f6164657228307830303030303030304646463030313030292c20506172656e742073756e2f6d6973632f4c61756e6368657224457874436c6173734c6f6164657228307830290a33434c54455854434c4153532020200909636f6d2f6578616d706c652f41707028307830303030303030303030414243303030290a4e554c4c20202020202020202020202d2d2d2d2d2d2d20454e44204f462044554d50202d2d2d2d2d2d2d0a504b01022d00140000000000000000009ae2b25620000000200000002900000000000000000000000000000000006469722f6865617064756d702e32303230303130312e3132303030302e3132332e303030312e706864504b01022d00140000000000000000004ae58eaf27040000270400002900000000000000000000000000670000006469722f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e747874504b05060000000002000200ae000000d50400000000",
+  "deflate64.zip": "504b0304140000000800000000009ae2b2562000000020000000250000006865617064756d702e32303230303130312e3132303030302e3132332e303030312e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b0304140000000800000000004ae58eaf3102000027040000250000006a617661636f72652e32303230303130312e3132303030302e3132332e303030332e74787485535d6f9b30147d6e7ec555b507901a63139a7591fa40c16c64e44340a3be4d4e701ba2f0313029fbf7bb4ed6754bb5ee08c908ce3df7f85c9b26dc4bc3c51c4e48c334e2d076eb4d55d455294b055957d4d0549dca4b3998df4711bce2f67d0c581a26e1e7701e2c8e745f4bc5f27b275b2533b8fb01f7ad6cc0a094510d13d22d767ada02b627f9ba20bb43417415d98983d02f5ad277539e86337e94144a4ec0a636b528c3078402664f283d3d54f38330e273f7c49fa2cea66a243ce67b598a028b11962a6a6bf7eb17d16ae88811666b57b88c08ae23a27a35a07f07c6e7abe3f6fe1d19f3c2a9bb72573c4e74d934e6c0c80da110e565d78328b2b1331c3b60acbb7c9f01fe2163c2180ca1eec5d8b9a16d337eac191b1e6d39b6f38d322389c7102c19334dadbf8c171e4f92d04743cba6dac8b685d09f6010230cb7ff78679edb4ebfc4dcf593776c8f1e6627d2efe9c16521f2f212a69f56339c9314d984f6f405d8cbb9a6f40a748cd65e944fd61b5210049a89a456e9b9c557503779757b3d701e7892baded734763d0e67c091be8a2ed63bb951e459e4ca980b951f24cca4da5699f95f11dca9257b51d47b69b9754d9aae34f4aac5278e6d7898049e8a0cbc2a93e69bccbcc84d12fe5e66b617a5fc21f5a268e1e22c2ea24a6478bedbaeb48abcdd5891e8cacd56361fb0abb7176d7b22186709e16530af60291adde06d31efd559b13918bd74468b68f5e2e26caf7fb4a0d4bdf3f4653bbfccc313f048fbb008c0bf9f2d5fbe0d7e02504b01022d00140000000800000000009ae2b256ffffffffffffffff25001c0000000000000000000000ffffffff6865617064756d702e32303230303130312e3132303030302e3132332e303030312e70686401001800200000000000000020000000000000000000000000000000504b01022d00140000000800000000004ae58eafffffffffffffffff25001c0000000000000000000000ffffffff6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e74787401001800270400000000000031020000000000006300000000000000504b06062c000000000000002d002d00000000000000000002000000000000000200000000000000de00000000000000d702000000000000504b060700000000b50300000000000001000000504b050600000000ffffffffffffffffffffffff0000",
+  "macosx.zip": "504b030414000000000000000000399cfb060400000004000000170000005f5f4d41434f53582f2e5f6865617064756d702e7068646a756e6b504b03041400000000000000000000000000000000000000000007000000666f6c6465722f504b0304140000000800000000009ae2b25620000000200000000c0000006865617064756d702e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d0014000000000000000000399cfb0604000000040000001700000000000000000000000000000000005f5f4d41434f53582f2e5f6865617064756d702e706864504b01022d0014000000000000000000000000000000000000000000070000000000000000000000000039000000666f6c6465722f504b01022d00140000000800000000009ae2b25620000000200000000c000000000000000000000000005e0000006865617064756d702e706864504b05060000000003000300b4000000a800000004006e6f7465",
+  "badcrc.zip": "504b030414000000080000000000d204000020000000200000000c0000006865617064756d702e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d0014000000080000000000d204000020000000200000000c00000000000000000000000000000000006865617064756d702e706864504b050600000000010001003a0000004a0000000000",
+  "oversize.zip": "504b0304140000000800000000009ae2b25620000000200000000c0000006865617064756d702e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d00140000000800000000009ae2b25620000000080000000c00000000000000000000000000000000006865617064756d702e706864504b050600000000010001003a0000004a0000000000",
+  "encrypted.zip": "504b0304140001000800000000009ae2b25620000000200000000c0000006865617064756d702e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d00140001000800000000009ae2b25620000000200000000c00000000000000000000000000000000006865617064756d702e706864504b050600000000010001003a0000004a0000000000",
+  "two-phd.zip": "504b0304140000000800000000009ae2b256200000002000000005000000612e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b0304140000000800000000009ae2b256200000002000000005000000622e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d00140000000800000000009ae2b2562000000020000000050000000000000000000000000000000000612e706864504b01022d00140000000800000000009ae2b2562000000020000000050000000000000000000000000043000000622e706864504b0506000000000200020066000000860000000000",
+  "nested.zip": "504b0304140000000000000000005b32a3b59a0000009a00000009000000696e6e65722e7a6970504b0304140000000800000000009ae2b25620000000200000000c0000006865617064756d702e70686463102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d00140000000800000000009ae2b25620000000200000000c00000000000000000000000000000000006865617064756d702e706864504b050600000000010001003a0000004a0000000000504b01022d00140000000000000000005b32a3b59a0000009a000000090000000000000000000000000000000000696e6e65722e7a6970504b0506000000000100010037000000c10000000000",
+  "gz-in-zip.zip": "504b030414000000080000000000719686502f00000032000000280000006865617064756d702e32303230303130312e3132303030302e3132332e303030312e7068642e677a93efe6600003e16401ad13fa5a9e3ea73c434f78f8ea0478689ed54d0002e6a4303735b53486598f36852900150200504b030414000000080000000000089120c4290000002700000021000000536e61702e32303230303130312e3132303030302e3132332e303030342e7472630b294a4c4e55082ecdcd4d2caae4724c2ec92c4b5528c9284a4d4c29e632a8303450c84dcccce30200504b01022d0014000000080000000000719686502f000000320000002800000000000000000000000000000000006865617064756d702e32303230303130312e3132303030302e3132332e303030312e7068642e677a504b01022d0014000000080000000000089120c42900000027000000210000000000000000000000000075000000536e61702e32303230303130312e3132303030302e3132332e303030342e747263504b05060000000002000200a5000000dd0000000000",
+  "single-other.zip": "504b0304140000000800000000009ae2b25620000000200000000b00000072656e616d65642e62696e63102ac82f2a494cca4955c8484d2c504829cd2d606060600362564626266600504b01022d00140000000800000000009ae2b25620000000200000000b000000000000000000000000000000000072656e616d65642e62696e504b0506000000000100010039000000490000000000",
+  "traversal.tar": "2e2e2f2e2e2f6576696c2f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e74787400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303230343700303030303030303030303000303134313632002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003053454354494f4e202020202020205449544c4520737562636f6d706f6e656e742064756d7020726f7574696e650a4e554c4c20202020202020202020203d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d0a315449534947494e464f202020202044756d702052657175657374656420427920557365722028303031303030303029205468726f75676820636f6d2e69626d2e6a766d2e44756d702e6a61766144756d700a3154494441544554494d4520202020446174653a20323032302f30312f30312061742031323a30303a30303a3030300a31544946494c454e414d45202020204a617661636f72652066696c656e616d653a202020202f746d702f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e7478740a3053454354494f4e20202020202020454e56494e464f20737562636f6d706f6e656e742064756d7020726f7574696e650a3143494a41564156455253494f4e204a524520312e382e30204c696e757820616d6436342d363420286275696c6420382e302e362e3131202d2070786136343830737236667031312d32303230303432345f303128535236204650313129290a31434950524f43455353494420202050726f636573732049443a20313233202830783742290a3053454354494f4e202020202020205448524541445320737562636f6d706f6e656e742064756d7020726f7574696e650a33584d544852454144494e464f202020202020226d61696e22204a39564d5468726561643a3078303030303030303030313233343530302c206a6176612f6c616e672f5468726561643a3078303030303030303046464630303031302c2073746174653a522c207072696f3d350a345845535441434b5452414345202020202020202020202020202020206174206a6176612f6c616e672f4f626a6563742e77616974284e6174697665204d6574686f64290a345845535441434b545241434520202020202020202020202020202020617420636f6d2f6578616d706c652f4170702e72756e284170702e6a6176613a343228436f6d70696c656420436f646529290a3053454354494f4e20202020202020434c415353455320737562636f6d706f6e656e742064756d7020726f7574696e650a32434c54455854434c4c4f41442020094c6f616465722073756e2f6d6973632f4c61756e6368657224417070436c6173734c6f6164657228307830303030303030304646463030313030292c20506172656e742073756e2f6d6973632f4c61756e6368657224457874436c6173734c6f6164657228307830290a33434c54455854434c4153532020200909636f6d2f6578616d706c652f41707028307830303030303030303030414243303030290a4e554c4c20202020202020202020202d2d2d2d2d2d2d20454e44204f462044554d50202d2d2d2d2d2d2d0a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002f6162732f6865617064756d702e7068640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303030343000303030303030303030303000303131303633002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012706f727461626c6520686561702064756d7000000006000000050102020300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "longname.tar": "2e2f2e2f404c6f6e674c696e6b00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000030303030363434003030303030303000303030303030300030303030303030303231300030303030303030303030300030313030323400204c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000757374617200303000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000612f7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782f6865617064756d702e706864000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000073686f72742d6e616d65000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303030343000303030303030303030303000303037373337002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012706f727461626c6520686561702064756d700000000600000005010202030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005061784865616465720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000030303030363434003030303030303000303030303030300030303030303030303032370030303030303030303030300030303736343000207800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000757374617200303000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000323320706174683d702f6a617661636f72652e7478740a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000073686f72742d6e616d65000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303230343700303030303030303030303000303037373530002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003053454354494f4e202020202020205449544c4520737562636f6d706f6e656e742064756d7020726f7574696e650a4e554c4c20202020202020202020203d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d0a315449534947494e464f202020202044756d702052657175657374656420427920557365722028303031303030303029205468726f75676820636f6d2e69626d2e6a766d2e44756d702e6a61766144756d700a3154494441544554494d4520202020446174653a20323032302f30312f30312061742031323a30303a30303a3030300a31544946494c454e414d45202020204a617661636f72652066696c656e616d653a202020202f746d702f6a617661636f72652e32303230303130312e3132303030302e3132332e303030332e7478740a3053454354494f4e20202020202020454e56494e464f20737562636f6d706f6e656e742064756d7020726f7574696e650a3143494a41564156455253494f4e204a524520312e382e30204c696e757820616d6436342d363420286275696c6420382e302e362e3131202d2070786136343830737236667031312d32303230303432345f303128535236204650313129290a31434950524f43455353494420202050726f636573732049443a20313233202830783742290a3053454354494f4e202020202020205448524541445320737562636f6d706f6e656e742064756d7020726f7574696e650a33584d544852454144494e464f202020202020226d61696e22204a39564d5468726561643a3078303030303030303030313233343530302c206a6176612f6c616e672f5468726561643a3078303030303030303046464630303031302c2073746174653a522c207072696f3d350a345845535441434b5452414345202020202020202020202020202020206174206a6176612f6c616e672f4f626a6563742e77616974284e6174697665204d6574686f64290a345845535441434b545241434520202020202020202020202020202020617420636f6d2f6578616d706c652f4170702e72756e284170702e6a6176613a343228436f6d70696c656420436f646529290a3053454354494f4e20202020202020434c415353455320737562636f6d706f6e656e742064756d7020726f7574696e650a32434c54455854434c4c4f41442020094c6f616465722073756e2f6d6973632f4c61756e6368657224417070436c6173734c6f6164657228307830303030303030304646463030313030292c20506172656e742073756e2f6d6973632f4c61756e6368657224457874436c6173734c6f6164657228307830290a33434c54455854434c4153532020200909636f6d2f6578616d706c652f41707028307830303030303030303030414243303030290a4e554c4c20202020202020202020202d2d2d2d2d2d2d20454e44204f462044554d50202d2d2d2d2d2d2d0a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000642f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003030303036343400303030303030300030303030303030003030303030303030303030003030303030303030303030003030363136350020350000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000075737461720030300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "prefix.tar": "6865617064756d702e706864000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003030303036343400303030303030300030303030303030003030303030303030303430003030303030303030303030003031313730310020300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000075737461720030300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000736f6d652f6469720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012706f727461626c6520686561702064756d7000000006000000050102020300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "gz-in-tar.tar.gz": "1f8b0800000000000013cb484d2c4829cd2dd02bc848d14baf62a005300002331313300d04e83450d208c106891b1a980185140c68e21a34505a5c925804b49e1e760d4220dfcd016108270b689dd0d7f2f439e5197ac2c35727c043f3ac6e0210302785b9a9a9a531cc7ab4294c6140dd3a0aa80f92f38b52f552720b686907c1fc6f68809aff0dcc8dcdcc46f33f3d40bdab8f1b1323e3403b63148c8251300a46019d0100c053b48d000c0000",
+  "truncated.tar": "6865617064756d702e70686400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303030343000303030303030303030303000303130323337002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012706f72746162",
+  "badsum.tar": "4865617064756d702e70686400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000303030303634340030303030303030003030303030303000303030303030303030343000303030303030303030303000303130323337002030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007573746172003030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012706f727461626c6520686561702064756d7000000006000000050102020300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "deep.phd.gz": "1f8b080000000000001301790086ff1f8b080000000000001393efe6600003e1c9ef9f2530303f3cf97ebeaa8181bdcdcfba7dab1a1bf7fa27f57c937fbba6b2bc7bc9e5ffe527d7f75f30aa12fb6d6aba30ebf644e672afb06ab7e56ffa63d65e5ba3f8e64fc16933b6a7ac653c3e39d75ecb34b231326c4ce6080e029a0d004567d39c65000000a2460f2f79000000",
+  "ok.phd.gz.gz": "1f8b080000000000001393efe6600003e16401ad13fa5a9e3ea73c434f78f8ea0478689ed54d0002e6a4303735b53486598f368529001502007196865032000000",
+  "nocomment.zip": "504b0304140000000800000000009ae2b25620000000200000000c0000006865617064756d702e70",
+  "bomb-ish.zip": "504b0304140000000800000000007202bf51d3000000400d03000c0000006a617661636f72652e747874edc13101000000c2a0da8b6f067fa00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080d700504b01022d00140000000800000000007202bf51d3000000400d03000c00000000000000000000000000000000006a617661636f72652e747874504b050600000000010001003a000000fd0000000000",
+  "xz.phd": "fd377a585a000004",
+  "bz.phd": "425a6839314159265359"
+ }
+}

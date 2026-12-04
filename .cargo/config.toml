@@ -1,0 +1,29 @@
+# Cross-building the Windows executable from macOS or Linux with nothing but rustup:
+#
+#     rustup target add x86_64-pc-windows-gnullvm
+#     rustup toolchain install stable-x86_64-pc-windows-gnullvm --force-non-host --profile minimal
+#     cargo build --release -p tenure-app --target x86_64-pc-windows-gnullvm
+#
+# rust-lld (shipped with every rustc) links in its MinGW mode. The CRT start-up objects come
+# from the target's own `self-contained` directory; the import libraries, libmingwex and
+# LLVM libunwind come from the official `rust-mingw` component, which rustup only installs
+# with a Windows-host toolchain (the second command; nothing from it is ever run).
+# crates/tenure-app/build.rs puts that directory on the link search path (override with
+# TENURE_MINGW_LIBS).
+#
+# Why -gnullvm and not -gnu: the `windows` crates import through `raw-dylib`, and on -gnu
+# rustc makes those import libraries by running a MinGW `dlltool` found on PATH, which
+# rustup does not provide. On -gnullvm rustc writes them itself.
+#
+# `+crt-static` links the C runtime glue statically, so the executable imports only DLLs
+# that are part of Windows 10 and 11 (kernel32, ntdll, the UCRT api sets, d3d12, ...).
+# Everything here is scoped to the Windows target; native builds are unaffected.
+
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = [
+    "-C", "link-self-contained=yes",
+    "-C", "target-feature=+crt-static",
+    # No link timestamp in the PE header, so the same sources give the same bytes.
+    "-C", "link-arg=--no-insert-timestamp",
+]

@@ -1,0 +1,23 @@
+[package]
+name = "tenure-engine"
+description = "Job queue, the run pipeline, and the query facade over a finished analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenure-core = { workspace = true }
+tenure-capture = { workspace = true }
+log = { workspace = true }
+memmap2 = { workspace = true }
+# HeapLens, vendored as a library without its servers, CLI or telemetry. See its NOTICE.
+hprof-analyzer = { path = "../../vendor/hprof-analyzer" }
+anyhow = "1"
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

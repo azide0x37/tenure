@@ -1,0 +1,16 @@
+[package]
+name = "tenure-watch"
+description = "Turns filesystem noise into events about stable, identified dump files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tenure-core = { workspace = true }
+tenure-capture = { workspace = true }
+notify = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

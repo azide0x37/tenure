@@ -1,8 +1,8 @@
 # Tenure
 
-One OpenJ9 out-of-memory event can leave four files in a dump directory. Tenure groups them by event, counts the objects in the heap, and lets you follow references from one object to the next. It converts IBM Java and Eclipse OpenJ9 portable heap dumps (`.phd`) to HPROF and opens standard Java `.hprof` files directly.
+Tenure is a desktop heap analyzer for IBM Java and Eclipse OpenJ9. Leave it open on your laptop, watching the shared folder where your servers send JVM dumps. When a new incident folder appears, Tenure matches the heap dump with any javacore, Snap trace, or system core from the same event. Open the incident to see which classes fill the heap and follow references from one object to the next.
 
-**Tenure runs fully offline in one portable Windows x64 executable.** You can take it to the machine holding the dump and run it as a standard user. It needs no JVM, browser, VS Code, or account. There is no AI in the application or its analysis, and it sends no telemetry. Sachin Gupta and the HeapLens contributors built the Rust analysis engine that runs inside Tenure. [HeapLens](https://github.com/sachinkg12/heaplens)
+**All analysis runs on your laptop.** The Windows app is a single portable executable. Tenure uses your existing permissions to read a shared drive and works fully offline with local dumps. It needs no internet connection, JVM, browser, VS Code, or account. There is no AI in the application or its analysis, and it sends no telemetry. Sachin Gupta and the HeapLens contributors built the Rust analysis engine that runs inside Tenure. [HeapLens](https://github.com/sachinkg12/heaplens)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tenure-overview.png">
@@ -11,16 +11,13 @@ One OpenJ9 out-of-memory event can leave four files in a dump directory. Tenure 
 
 *The built-in demo, using synthetic incident data.*
 
-## Try it on Windows
+## Watch a dump folder
 
-From a source checkout on macOS or Linux with rustup, Bash, and Python 3, run `bash scripts/build-windows.sh`. The build fetches its toolchain and dependencies as needed and produces `dist/Tenure.exe`. Copy the executable to a Windows 10 or 11 x64 machine with Direct3D 12 or Vulkan graphics. Double-click it and choose a dump folder, or start it from PowerShell.
+Open Tenure from its icon on your desktop, taskbar, or Dock and select **Choose a folder to watch…**. Pick the parent folder where your collection job delivers new incidents, such as `\\fileserver\jvm-dumps` on Windows or the same share mounted on your Mac. Tenure remembers your choice and watches three levels of subfolders by default.
 
-```powershell
-.\Tenure.exe --demo
-.\Tenure.exe --watch C:\Dumps
-```
+Suppose your collector creates `orders-02/2026-12-04_0917/` on that share and writes the heap dump first. With **Analyze dumps as they arrive** on (the default), Tenure waits for the file to stop changing, then starts the analysis. If the matching javacore finishes copying a minute later, Tenure updates the same incident. For heaps already on the share when you open the app, select **Analyze** whenever you need them.
 
-For a USB stick or a self-contained case folder, create an empty file named `tenure.portable` beside the executable before starting it. Tenure then keeps its settings, converted heaps, and indexes in `TenureData\` alongside it. In the default mode it uses the current user's AppData directories. The **Evidence** tab shows the generated HPROF path so you can open the same file in another analyzer.
+Tenure opens standard Java `.hprof` files directly. For an OpenJ9 `.phd`, it writes a standard HPROF to its local cache. Open **Evidence** to find that file and use it in another analyzer.
 
 ## What each file tells you
 
@@ -39,9 +36,11 @@ In Kevin Grigorenko's public IBM Java 8 example, the PHD shows a Derby `Concurre
 
 The example generator writes a 10 KB PHD with one thumbnail cache. Open it in Tenure and the histogram shows 256 `example.CacheEntry` objects and 256 byte arrays. Each entry points to a 32 KiB array, accounting for 8 MiB of payload. The PHD records the array lengths, so you can establish the size of the cache even though the image bytes are absent. [Example generator](examples/thumbnail-cache.py) · [Histogram from this file](docs/images/thumbnail-cache.png)
 
-```sh
-uv run --no-project python examples/thumbnail-cache.py thumbnails.phd
-```
+## Desktop builds
+
+`Tenure.exe` runs as a standard user on Windows 10 or 11 x64 with Direct3D 12 or Vulkan graphics. Settings and cached analyses live in your AppData folders by default. To keep them beside the app, place an empty `tenure.portable` file next to the executable. Tenure then uses `TenureData\` in that folder.
+
+The same interface runs in macOS development builds. The Windows packaging script builds the executable and distribution zip from a source checkout on macOS or Linux with rustup, Bash, and Python 3. [Windows build script](scripts/build-windows.sh)
 
 ## Source and credits
 

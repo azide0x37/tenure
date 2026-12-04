@@ -1,17 +1,23 @@
 Tenure @VERSION@ for Windows (64-bit)
 =====================================
 
-Tenure reads IBM and OpenJ9 dump sets - heap dumps (PHD and HPROF), javacores, Snap traces
-and system cores - finds the files that belong together, and shows what is holding the heap.
+Tenure watches the shared folder where your servers send JVM dumps. It groups each IBM Java
+or OpenJ9 heap dump with its matching diagnostic files and analyzes the heap on your laptop.
 
 
-Running it
-----------
+Watch a dump folder
+-------------------
 
-Tenure.exe is the whole program. There is nothing to install and it needs no administrator
-rights: copy it anywhere you can write (your Desktop, a project folder, a USB stick) and
-double-click it. It runs on Windows 10 and Windows 11, 64-bit, and draws with the graphics
-card through Direct3D 12 (Vulkan if Direct3D 12 is unavailable).
+Open Tenure from its icon and select "Choose a folder to watch…". Pick the parent folder
+on your mapped drive or network share, for example \\fileserver\jvm-dumps.
+
+Leave "Analyze dumps as they arrive" on to analyze new incidents automatically. Tenure
+waits for incoming files to stop changing. If a matching diagnostic file arrives later,
+Tenure updates the same incident.
+To inspect a heap already on the share, select the incident and click Analyze.
+
+Tenure.exe is a single portable application for Windows 10 and 11 x64 with Direct3D 12
+or Vulkan graphics. It runs as a standard user.
 
 To remove it, delete Tenure.exe and the data folders described below.
 
@@ -24,29 +30,16 @@ Normally:
   cache      %LOCALAPPDATA%\Tenure\cache\   (generated files and indexes; capped, and can
                                               be cleared from Settings)
 
-Portable mode: put an empty file named  tenure.portable  in the same folder as Tenure.exe.
-Settings and cache then live in a  TenureData  folder beside it and nothing is written
-anywhere else - useful on a USB stick or a shared drive.
+For portable mode, put an empty file named tenure.portable next to Tenure.exe. Tenure then
+keeps its settings and analysis cache in a TenureData folder beside the executable.
 
 
-Network
--------
+Offline analysis
+----------------
 
-Tenure never uses the network. It opens no connections, sends no telemetry and checks for
-no updates. Dumps you open stay on this machine.
-
-
-Command line
-------------
-
-  Tenure.exe [FOLDER]           open, and watch, a folder of dump files
-  Tenure.exe --watch FOLDER     the same
-  Tenure.exe --theme light|dark|system
-  Tenure.exe --version          print the version and exit
-  Tenure.exe --self-test        run the built-in checks, print the results and exit
-  Tenure.exe --demo             start with synthetic data, to look around
-
-From Command Prompt or PowerShell, --version and --self-test print to that window.
+Windows uses your existing file-share access to read the dumps. Tenure runs all analysis
+on your laptop. Local folders work fully offline. Tenure uses no AI, sends no telemetry,
+and requires no internet connection.
 
 
 Licences

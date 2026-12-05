@@ -51,6 +51,8 @@ Windows fixes (marked "Tenure:" in the source; see README.md for why)
   (which may merge and delete it).
 
 Small edits
+- The bundled jvm-hprof reader enables nom's std feature explicitly and omits lexical,
+  its optional text-number parser. HPROF numeric fields use the binary parsers.
 - `RecordCounts::observe` is `pub(crate)` (used by estimate.rs); module declarations for the
   additions; Cargo.toml rewritten for the above, with upstream warnings allowed.
 

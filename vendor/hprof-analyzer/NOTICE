@@ -35,6 +35,8 @@ Added (marked "Tenure addition" in the source)
   before a refusal.
 - In tenure.rs: `class_objects`, `dominator_parent_of` and `accumulation_point`, so the host
   can hide holder classes a converter added.
+- In tenure.rs: read-only lookups for the largest retained-size drop in a dominator subtree
+  and its largest direct children with bounded working memory.
 
 Windows fixes (marked "Tenure:" in the source; see README.md for why)
 - src/indexed/resource_lease.rs: a lease file carries its reservation in its name

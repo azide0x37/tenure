@@ -25,7 +25,7 @@ use tenure_core::instance::InstanceId;
 use tenure_core::report::RunReport;
 use tenure_core::{JobId, Progress, RunRequest, Stage};
 
-pub use model::{Answer, HeapModel, Query};
+pub use model::{Answer, HeapModel, Query, RetainedDrop};
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {

@@ -4,6 +4,8 @@
 //! results, recorded array ranges) and allocate only what they return, so a desktop
 //! inspector can ask them on every click without a full HeapQL table scan.
 use petgraph::graph::NodeIndex;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
 
 use super::IndexedAnalysisState;
 use crate::indexed::node_store::NodeType;
@@ -12,6 +14,53 @@ use crate::ObjectReport;
 
 /// Longest decoded text returned, in characters.
 const TEXT_LIMIT: usize = 4096;
+
+/// Find the greatest positive difference between a parent's retained bytes and its
+/// largest direct child's. A missing object ID hides a parent without hiding its descendants.
+/// Equal drops choose the lowest object address in either storage mode.
+/// The result contains the parent, largest child's size, and direct child count.
+pub fn largest_drop_in<'a, I: Copy + 'a>(
+    roots: &'a [I],
+    children: impl Fn(I) -> &'a [I],
+    retained: impl Fn(I) -> u64,
+    object_id: impl Fn(I) -> Option<u64>,
+) -> Option<(I, u64, usize)> {
+    let mut result = None;
+    let mut best = (0, Reverse(u64::MAX));
+    // Borrow one slice iterator per level. A wide object array can have millions of children.
+    let mut levels = vec![roots.iter()];
+    while let Some(level) = levels.last_mut() {
+        let Some(&parent) = level.next() else {
+            levels.pop();
+            continue;
+        };
+        let size = retained(parent);
+        if size == 0 || size < best.0 {
+            continue;
+        }
+        let direct = children(parent);
+        let Some(largest) = direct.iter().map(|&child| retained(child)).max() else { continue };
+        let drop = size.saturating_sub(largest);
+        if drop > 0 && drop >= best.0 {
+            if let Some(id) = object_id(parent) {
+                let rank = (drop, Reverse(id));
+                if rank > best {
+                    best = rank;
+                    result = Some((parent, largest, direct.len()));
+                }
+            }
+        }
+        // No descendant can retain more than its enclosing subtree.
+        if largest > 0 && largest >= best.0 {
+            if level.as_slice().is_empty() {
+                *level = direct.iter();
+            } else {
+                levels.push(direct.iter());
+            }
+        }
+    }
+    result
+}
 
 fn type_name(node_type: NodeType) -> &'static str {
     match node_type {
@@ -24,6 +73,55 @@ fn type_name(node_type: NodeType) -> &'static str {
 }
 
 impl IndexedAnalysisState {
+    /// Search every reachable branch of the chosen subtree, independent of UI row limits.
+    pub fn largest_retained_drop(&self, scope: Option<u64>, hidden: &HashSet<u64>) -> Option<(ObjectReport, u64, usize)> {
+        let root;
+        let roots = match scope {
+            None | Some(0) => &self.dominator.dominator_children[0],
+            Some(object) => {
+                root = self.node_store.index_of(object)?;
+                std::slice::from_ref(&root)
+            }
+        };
+        let (parent, largest, count) = largest_drop_in(
+            roots,
+            |i| &self.dominator.dominator_children[i as usize],
+            |i| self.dominator.retained_sizes[i as usize],
+            |i| {
+                let id = self.node_store.id_at(i);
+                let structural = matches!(self.node_store.kind_at(i), NodeType::SuperRoot | NodeType::GcRoot);
+                (!structural && !hidden.contains(&id)).then_some(id)
+            },
+        )?;
+        Some((self.report_at(parent), largest, count))
+    }
+
+    /// Direct children of a real object, including small classes. A table or array that
+    /// dominates millions of objects needs only one row of working memory per displayed child.
+    pub fn largest_dominated_children(&self, object: u64, limit: usize, hidden: &HashSet<u64>) -> Option<Vec<ObjectReport>> {
+        let parent = self.node_store.index_of(object)?;
+        if limit == 0 {
+            return Some(Vec::new());
+        }
+        let mut best = BinaryHeap::new();
+        for &child in &self.dominator.dominator_children[parent as usize] {
+            let id = self.node_store.id_at(child);
+            if hidden.contains(&id) {
+                continue;
+            }
+            // Same ordering as ObjectReport: most retained bytes first, then lowest address.
+            let candidate = (Reverse(self.dominator.retained_sizes[child as usize]), id, child);
+            if best.len() < limit {
+                best.push(candidate);
+            } else if let Some(mut worst) = best.peek_mut() {
+                if candidate < *worst {
+                    *worst = candidate;
+                }
+            }
+        }
+        Some(best.into_sorted_vec().into_iter().map(|(_, _, i)| self.report_at(i)).collect())
+    }
+
     fn report_at(&self, index: u32) -> ObjectReport {
         let node = self.node_store.get_by_index(index);
         ObjectReport::new(

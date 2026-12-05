@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use egui::{pos2, vec2, Align2, Rect, ScrollArea, Sense, Ui};
 use tenure_core::report::ObjectRow;
 use tenure_core::JobId;
-use tenure_engine::{Answer, Query};
+use tenure_engine::{Answer, Query, RetainedDrop};
 
 use super::{cell_text, class_cell, fit, header_row, row_feedback, share_cell, Cells, Column, Give, ViewCx};
 use crate::fmt;
@@ -32,6 +32,8 @@ pub struct State {
     pub selected: Option<u64>,
     /// Select and scroll to this object once it is on screen (asked for from another view).
     pub reveal: Option<u64>,
+    drop_query: Option<Query>,
+    focus: Option<RetainedDrop>,
     /// Which job `expanded` belongs to: a new analysis starts closed.
     job: Option<JobId>,
 }
@@ -70,22 +72,15 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         *state = State { reveal: state.reveal, job: Some(job), ..Default::default() };
     }
 
-    let mut lines = Vec::new();
-    walk(&mut lines, cx, v, state, job, None, 0, 1.0);
-
+    if state.reveal.is_some() {
+        state.focus = None;
+        state.drop_query = None;
+    }
     ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-    ui.horizontal(|ui| {
-        let room = ui.available_width() - 130.0;
-        // Wraps rather than cuts: it is a sentence, and the last half is the instruction.
-        ui.allocate_ui_with_layout(vec2(room, 34.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-            widgets::label(ui, "Each object keeps alive everything beneath it. Open a row to see what it holds; select it to inspect.", Type::Callout, pal.text_secondary);
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if !state.expanded.is_empty() && button(ui, cx, "Close all", ButtonKind::Quiet).clicked() {
-                state.expanded.clear();
-            }
-        });
-    });
+    let jumped = drop_controls(ui, cx, v, state, job);
+    let parent = state.focus.as_ref().map(|drop| drop.parent.id);
+    let mut lines = Vec::new();
+    walk(&mut lines, cx, v, state, job, parent, 0, 1.0);
     let fitted = fit(ui.available_width(), &COLS, &[Give::Narrow(3, 52.0), Give::Drop(1)], 260.0);
     let defs: Vec<Column> = fitted.iter().map(|c| c.1).collect();
     header_row(ui, cx, "dom", &defs, None);
@@ -93,7 +88,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
 
     if lines.len() == 1 && matches!(lines[0].kind, Kind::Note(_)) {
         if let Kind::Note(n) = &lines[0].kind {
-            super::waiting(ui, cx, "No dominator tree", n);
+            super::waiting(ui, cx, if parent.is_some() { "No children to display" } else { "No dominator tree" }, n);
         }
         return;
     }
@@ -108,7 +103,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
     let total = y;
     let find = |id: u64| lines.iter().position(|l| matches!(l.kind, Kind::Node(o) if o.id == id));
 
-    let mut scroll = ScrollArea::vertical().id_salt(("dom-rows", v.view.id)).auto_shrink([false, false]);
+    let mut scroll = ScrollArea::vertical().id_salt(("dom-rows", v.view.id, parent)).auto_shrink([false, false]);
+    if jumped {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
     if let Some(id) = state.reveal {
         if let Some(i) = find(id) {
             state.reveal = None;
@@ -224,8 +222,88 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
     }
     if let Some(id) = chosen {
         state.selected = Some(id);
+        state.drop_query = None;
         cx.actions.push(Action::Inspect(job, id));
     }
+}
+
+fn drop_controls(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State, job: JobId) -> bool {
+    let pal = cx.pal;
+    let mut jumped = false;
+    ui.horizontal_wrapped(|ui| {
+        if button(ui, cx, "Find largest drop", ButtonKind::Secondary)
+            .on_hover_text("Search the whole dominator tree. Compare each parent with its largest direct child, in retained bytes.")
+            .clicked()
+        {
+            state.drop_query = Some(Query::LargestDrop { object: None });
+        }
+        if let Some(id) = state.selected {
+            if button(ui, cx, "Find drop in selection", ButtonKind::Secondary)
+                .on_hover_text("Search only the selected object and its descendants.")
+                .clicked()
+            {
+                state.drop_query = Some(Query::LargestDrop { object: Some(id) });
+            }
+        }
+        if !state.expanded.is_empty() && button(ui, cx, "Close all", ButtonKind::Quiet).clicked() {
+            state.expanded.clear();
+        }
+    });
+    if let Some(query) = &state.drop_query {
+        let status = match v.session.answers.get(job, query) {
+            Lookup::Unasked => {
+                cx.actions.push(Action::Ask(job, query.clone()));
+                Some("Searching the dominator tree…")
+            }
+            Lookup::Pending => Some("Searching the dominator tree…"),
+            Lookup::Ready(Answer::RetainedDrop(Some(found))) => {
+                state.focus = Some(found.clone());
+                state.selected = None;
+                state.drop_query = None;
+                jumped = true;
+                None
+            }
+            Lookup::Ready(Answer::RetainedDrop(None)) => Some("No parent in this search retains more than its largest child."),
+            Lookup::Ready(Answer::Error(e)) => Some(e.as_str()),
+            Lookup::Ready(_) => None,
+        };
+        if let Some(status) = status {
+            widgets::label(ui, status, Type::Callout, pal.text_secondary);
+        }
+    }
+    if let Some(found) = &state.focus {
+        let object = &found.parent;
+        let delta = fmt::bytes(object.retained - found.largest_child_bytes);
+        let name = fmt::class(&object.class_name);
+        widgets::label(ui, &format!("{delta} drop at {name}"), Type::Headline, pal.text);
+        let count = fmt::count(found.child_count as u64);
+        let direct = if found.child_count == 1 { "1 direct child".into() } else { format!("{count} direct children") };
+        let mut detail = format!("{} retained · {direct} · {} in the largest child",
+            fmt::bytes(object.retained), fmt::bytes(found.largest_child_bytes));
+        if let Some(roots) = v.report.and_then(|r| r.roots.as_ref()) {
+            detail.push_str(if roots.synthetic_anchors > 0 {
+                ". Retained sizes use reconstructed roots, including synthetic class anchors."
+            } else {
+                ". Retained sizes use the roots recovered from companion files."
+            });
+        }
+        widgets::label(ui, &detail, Type::Callout, pal.text_secondary);
+        let full_tree = ui.horizontal_wrapped(|ui| {
+            if button(ui, cx, "Inspect this object", ButtonKind::Quiet).on_hover_text(super::address(object.id)).clicked() {
+                cx.actions.push(Action::Inspect(job, object.id));
+            }
+            button(ui, cx, "Show full tree", ButtonKind::Quiet).clicked()
+        }).inner;
+        if full_tree {
+            state.focus = None;
+            state.drop_query = None;
+            state.selected = None;
+            ui.ctx().request_repaint();
+        }
+    } else {
+        widgets::label(ui, "Open a row to see what it keeps alive. Select an object to inspect it or search its subtree.", Type::Callout, pal.text_secondary);
+    }
+    jumped
 }
 
 #[allow(clippy::too_many_arguments)]

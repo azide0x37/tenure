@@ -293,7 +293,7 @@ fn dumps(report: &mut Report, base: &Paths, work: &Path) {
     drop(session);
 }
 
-/// Three kinds of question against one finished analysis.
+/// Exercise tree navigation, object inspection and HeapQL against one finished analysis.
 fn questions(session: &mut Session, id: InstanceId) -> Result<String, String> {
     let job = session.runs.get(&id).and_then(|r| r.report_job).ok_or("there is no finished analysis to ask")?;
     let top = match ask(session, job, Query::Dominated { object: None })? {
@@ -302,6 +302,15 @@ fn questions(session: &mut Session, id: InstanceId) -> Result<String, String> {
         other => return Err(format!("the dominator tree came back as {}", kind(&other))),
     };
     let largest = &top[0];
+    match ask(session, job, Query::LargestDrop { object: None })? {
+        Answer::RetainedDrop(Some(drop)) if drop.child_count > 0 && drop.parent.retained > drop.largest_child_bytes => {
+            match ask(session, job, Query::Dominated { object: Some(drop.parent.id) })? {
+                Answer::Objects(rows) if rows.first().is_some_and(|r| r.retained == drop.largest_child_bytes) => {}
+                _ => return Err("the largest child in the drop did not match the opened subtree".into()),
+            }
+        }
+        _ => return Err("no positive retained drop was found in the test heap".into()),
+    }
     match ask(session, job, Query::Inspect { object: largest.id })? {
         Answer::Detail(_) => {}
         other => return Err(format!("inspecting an object came back as {}", kind(&other))),
@@ -311,7 +320,7 @@ fn questions(session: &mut Session, id: InstanceId) -> Result<String, String> {
         Answer::Table(_) => {}
         other => return Err(format!("a query came back as {}", kind(&other))),
     }
-    Ok(format!("dominators, inspector and query answered; {} keeps {}", fmt::class(&largest.class_name), fmt::bytes(largest.retained)))
+    Ok(format!("tree, largest drop, inspector and query answered. {} keeps {}", fmt::class(&largest.class_name), fmt::bytes(largest.retained)))
 }
 
 fn ask(session: &mut Session, job: JobId, query: Query) -> Result<Answer, String> {
@@ -326,6 +335,7 @@ fn ask(session: &mut Session, job: JobId, query: Query) -> Result<Answer, String
 fn kind(answer: &Answer) -> &'static str {
     match answer {
         Answer::Objects(_) => "a list of objects",
+        Answer::RetainedDrop(_) => "a retained-size drop",
         Answer::Detail(_) => "one object",
         Answer::Table(_) => "a table",
         Answer::Error(_) => "an error",

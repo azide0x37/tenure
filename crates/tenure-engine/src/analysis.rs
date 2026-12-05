@@ -23,7 +23,7 @@ use tenure_core::report::*;
 use tenure_core::{Progress, Stage};
 
 use crate::disk;
-use crate::model::{Answer, HeapModel, Query};
+use crate::model::{Answer, HeapModel, Query, RetainedDrop};
 
 /// What the analyzer reports while it works.
 pub enum Observed {
@@ -728,15 +728,29 @@ impl IndexedModel {
         let state = &self.state;
         #[allow(unreachable_patterns)]
         match query {
+            Query::LargestDrop { object } => {
+                if let Some(id) = object.filter(|id| *id != 0) {
+                    if self.is_anchor(id) || state.get_object_info(id).is_none() {
+                        return Self::missing(id);
+                    }
+                }
+                let result = state.largest_retained_drop(*object, &self.anchors);
+                Answer::RetainedDrop(result.map(|(parent, largest_child_bytes, child_count)| RetainedDrop {
+                    parent: self.row(&parent), largest_child_bytes, child_count,
+                }))
+            }
             Query::Dominated { object: None } => Answer::Objects(self.rows(&self.top_level())),
             Query::Dominated { object: Some(id) } => {
                 if *id == 0 {
                     return Answer::Objects(self.rows(&self.top_level()));
                 }
-                if self.is_anchor(*id) || state.get_object_info(*id).is_none() {
+                if self.is_anchor(*id) {
                     return Self::missing(*id);
                 }
-                Answer::Objects(self.rows(&state.get_children(*id).unwrap_or_default()))
+                match state.largest_dominated_children(*id, MAX_ROWS, &self.anchors) {
+                    Some(children) => Answer::Objects(self.rows(&children)),
+                    None => Self::missing(*id),
+                }
             }
             Query::Referrers { object } => {
                 if self.is_anchor(*object) || state.get_object_info(*object).is_none() {

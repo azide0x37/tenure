@@ -31,6 +31,7 @@ use super::waste::compute_indexed_waste;
 mod investigation;
 #[path = "tenure.rs"]
 mod tenure; // Tenure addition
+pub use tenure::largest_drop_in; // Tenure addition
 
 struct IndexedClassHistogramTree<'a> {
     node_store: &'a NodeStore,
@@ -1428,7 +1429,11 @@ mod tests {
         result.summary.total_heap_size = total;
         result.summary.reachable_heap_size = total;
         let state = IndexedAnalysisState::from_parse_result(result).unwrap();
-        assert_eq!(state.top_objects, expected.into_sorted_vec());
+        let expected = expected.into_sorted_vec();
+        assert_eq!(state.top_objects, expected);
+        let hidden = [expected[0].object_id].into();
+        let children = state.largest_dominated_children(0, 7, &hidden).unwrap();
+        assert_eq!(children, expected[1..8]);
     }
 
     #[test]
@@ -1478,6 +1483,35 @@ mod tests {
         assert_eq!(cache.shallow_size, 160);
         assert_eq!(cache.retained_size, 160);
         assert!(cache.retained_size <= state.get_summary().reachable_heap_size);
+    }
+
+    #[test]
+    fn largest_drop_uses_the_requested_subtree_and_skips_hidden_parents() {
+        let state = IndexedAnalysisState::from_parse_result(build_test_parse_result()).unwrap();
+        let search = |scope, hidden| state.largest_retained_drop(scope, &hidden)
+            .map(|(p, largest, count)| (p.object_id, p.retained_size, largest, count));
+        // The fixture is one chain with shallow sizes 64, 128 and 256.
+        assert_eq!(search(None, Default::default()), Some((200, 384, 256, 1)));
+        assert_eq!(search(Some(100), [100].into()), Some((200, 384, 256, 1)));
+        assert_eq!(search(None, [200].into()), Some((100, 448, 384, 1)));
+        assert_eq!(search(Some(300), Default::default()), None);
+        assert_eq!(search(Some(9999), Default::default()), None);
+    }
+
+    #[test]
+    fn largest_drop_checks_roots_after_the_display_limit_and_uses_the_largest_child() {
+        // Thousands of large leaves precede a smaller queue with unequal direct children.
+        let roots: Vec<usize> = (7..5_107).chain([1, 3]).collect();
+        let tree: &[&[usize]] = &[&[], &[2], &[], &[4, 5, 6], &[], &[], &[]];
+        let sizes = [0, 2000, 1992, 720, 48, 256, 400];
+        let children = |i: usize| tree.get(i).copied().unwrap_or(&[]);
+        let retained = |i: usize| sizes.get(i).copied().unwrap_or(4096);
+        let id = |i: usize| Some(i as u64);
+        assert_eq!(largest_drop_in(&roots, children, retained, id), Some((3, 400, 3)));
+        assert_eq!(largest_drop_in(&[1], children, retained, id), Some((1, 1992, 1)));
+        assert_eq!(largest_drop_in(&[3], children, |_| 8, id), None);
+        // Equal drops on different branches choose the lower address, regardless of traversal order.
+        assert_eq!(largest_drop_in(&[3, 1], children, |i| if i == 1 { 2312 } else { retained(i) }, id), Some((1, 1992, 1)));
     }
 
     #[test]

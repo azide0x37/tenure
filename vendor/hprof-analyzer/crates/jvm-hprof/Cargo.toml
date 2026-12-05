@@ -6,7 +6,8 @@ license-file = "LICENSE.txt"
 
 [dependencies]
 getset = "0.0.9"
-nom = "5.0.1"
+# HPROF stores numbers in binary, including floats and doubles.
+nom = { version = "5.0.1", default-features = false, features = ["std"] }
 strum = "0.20.0"
 strum_macros = "0.20.1"
 

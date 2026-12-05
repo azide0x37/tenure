@@ -179,6 +179,9 @@ fn source(ui: &mut Ui, cx: &mut Cx, v: &ViewCx) {
 }
 
 fn coverage(ui: &mut Ui, cx: &mut Cx, v: &ViewCx) {
+    if v.view.grouping.member(DumpKind::Hprof).is_some() {
+        return;
+    }
     let pal = cx.pal;
     card(ui, &pal, |ui| {
         ui.set_min_width(ui.available_width());
@@ -187,7 +190,7 @@ fn coverage(ui: &mut Ui, cx: &mut Cx, v: &ViewCx) {
             heading(ui, cx, "Recovery from the system core", "");
             label(
                 ui,
-                "No system core was used, so field names, array contents and exact roots are estimated from the PHD alone. Sizes and the dominator tree are still exact.",
+                "This PHD records objects and their references. Original field names and primitive array contents require a matching system core. Retained sizes and the dominator tree depend on the roots reconstructed for this event.",
                 Type::Callout,
                 pal.text_secondary,
             );

@@ -280,8 +280,12 @@ fn drop_controls(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State, job: J
         let direct = if found.child_count == 1 { "1 direct child".into() } else { format!("{count} direct children") };
         let mut detail = format!("{} retained · {direct} · {} in the largest child",
             fmt::bytes(object.retained), fmt::bytes(found.largest_child_bytes));
-        if v.report.and_then(|r| r.roots.as_ref()).is_some_and(|roots| roots.synthetic_anchors > 0) {
-            detail.push_str(". Retained sizes use reconstructed roots.");
+        if let Some(roots) = v.report.and_then(|r| r.roots.as_ref()) {
+            detail.push_str(if roots.synthetic_anchors > 0 {
+                ". Retained sizes use reconstructed roots, including synthetic class anchors."
+            } else {
+                ". Retained sizes use the roots recovered from companion files."
+            });
         }
         widgets::label(ui, &detail, Type::Callout, pal.text_secondary);
         let full_tree = ui.horizontal_wrapped(|ui| {

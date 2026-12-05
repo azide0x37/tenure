@@ -6,6 +6,8 @@ use tenure_core::report::{ObjectDetail, ObjectRow, QueryTable, RunReport};
 pub enum Query {
     /// Children in the dominator tree. `None` asks for the top level.
     Dominated { object: Option<u64> },
+    /// Greatest retained-size drop in this subtree, or in the whole reachable heap.
+    LargestDrop { object: Option<u64> },
     /// Objects that refer to this one.
     Referrers { object: u64 },
     /// Shortest path from a GC root, root first.
@@ -19,8 +21,16 @@ pub enum Query {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RetainedDrop {
+    pub parent: ObjectRow,
+    pub largest_child_bytes: u64,
+    pub child_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Objects(Vec<ObjectRow>),
+    RetainedDrop(Option<RetainedDrop>),
     Detail(Box<ObjectDetail>),
     Table(QueryTable),
     Error(String),

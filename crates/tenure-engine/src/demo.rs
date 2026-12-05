@@ -16,7 +16,7 @@ use std::time::Duration;
 use tenure_core::report::*;
 use tenure_core::{Progress, RootMode, RunRequest, Stage};
 
-use crate::model::{Answer, HeapModel, Query};
+use crate::model::{Answer, HeapModel, Query, RetainedDrop};
 use crate::pipeline::Emit;
 
 const CLASSES: &[(&str, u64, u64, u64)] = &[
@@ -651,6 +651,18 @@ impl HeapModel for DemoModel {
         // Something not in the drawn part of the graph still answers, plainly.
         let unknown = |id: u64| ObjectRow { id, node_type: "Instance".into(), class_name: "java.lang.Object".into(), shallow: 16, retained: 16, via: None, has_children: false };
         match query {
+            Query::LargestDrop { object } => {
+                let roots = object.as_ref().map_or(g.top.as_slice(), std::slice::from_ref);
+                let found = hprof_analyzer::indexed::analysis::largest_drop_in(
+                    roots,
+                    |id| g.nodes.get(&id).map_or(&[], |n| n.children.as_slice()),
+                    |id| g.nodes.get(&id).map_or(0, |n| n.row.retained),
+                    Some,
+                );
+                Answer::RetainedDrop(found.map(|(id, largest_child_bytes, child_count)| RetainedDrop {
+                    parent: g.nodes[&id].row.clone(), largest_child_bytes, child_count,
+                }))
+            }
             Query::Dominated { object } => Answer::Objects(children(g, *object)),
             Query::Referrers { object } => {
                 let mut out = Vec::new();

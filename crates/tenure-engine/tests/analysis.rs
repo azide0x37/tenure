@@ -377,6 +377,30 @@ fn every_query_is_answered_on_the_openj9_sample() {
 }
 
 #[test]
+fn largest_drop_opens_the_same_subtree_in_memory_and_on_disk() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/thumbnail-cache.phd");
+    let search = |memory, mode| {
+        let harness = start(memory, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+        let mut req = request(&path, 1);
+        req.inputs.heap_kind = DumpKind::Phd;
+        let run = harness.run_request(req);
+        assert_eq!(finished(&run).storage.as_ref().unwrap().mode, mode);
+        let job = run.job.unwrap();
+        let Answer::RetainedDrop(Some(drop)) = harness.ask(job, Query::LargestDrop { object: None }) else {
+            panic!("expected a drop in the thumbnail cache");
+        };
+        assert!(drop.parent.has_children && !is_anchor_name(&drop.parent.class_name));
+        assert!(drop.parent.retained > drop.largest_child_bytes);
+        let children = harness.objects(job, Query::Dominated { object: Some(drop.parent.id) });
+        assert_eq!(children.len(), drop.child_count);
+        assert_eq!(children[0].retained, drop.largest_child_bytes);
+        assert_eq!(harness.ask(job, Query::LargestDrop { object: Some(drop.parent.id) }), Answer::RetainedDrop(Some(drop.clone())));
+        drop
+    };
+    assert_eq!(search(None, "memory"), search(Some(1 << 20), "disk"));
+}
+
+#[test]
 fn a_forced_disk_run_matches_memory_and_survives_pruning_while_loaded() {
     let Some(path) = fixture("web-large-v5.hprof") else { return };
     let memory = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
@@ -523,7 +547,7 @@ fn a_converted_phd_shows_no_synthetic_anchor() {
     let system = top.iter().find(|r| r.class_name == "class java.lang.System").unwrap().id;
     let referrers = harness.objects(job, Query::Referrers { object: system });
     assert!(!referrers.is_empty() && referrers.iter().all(|r| !is_anchor_name(&r.class_name)));
-    for query in [Query::Inspect { object: 1 }, Query::Dominated { object: Some(1) }, Query::RootPath { object: 1 }, Query::Referrers { object: 1 }] {
+    for query in [Query::Inspect { object: 1 }, Query::Dominated { object: Some(1) }, Query::LargestDrop { object: Some(1) }, Query::RootPath { object: 1 }, Query::Referrers { object: 1 }] {
         assert!(matches!(harness.ask(job, query.clone()), Answer::Error(_)), "{query:?}");
     }
     assert_eq!(harness.objects(job, Query::Instances { class_name: "phd2hprof.SyntheticClassRoots".into(), limit: 5 }), vec![]);

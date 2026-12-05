@@ -20,6 +20,8 @@ const FRAME: f32 = 18.0;
 #[derive(Default)]
 pub struct State {
     pub filter: String,
+    /// Exact javacore state. An empty code denotes an unknown state; None shows every state.
+    state_filter: Option<String>,
     /// Open threads, by their position in the javacore.
     pub expanded: HashSet<usize>,
 }
@@ -27,7 +29,7 @@ pub struct State {
 /// The javacore's one- and two-letter states, in words.
 pub fn state_word(state: &str) -> &str {
     match state {
-        "R" => "Running",
+        "R" => "Runnable",
         "CW" => "Waiting",
         "MW" => "Waiting for a lock",
         "B" => "Blocked",
@@ -47,6 +49,35 @@ fn state_color(state: &str, pal: &Palette) -> egui::Color32 {
         "Z" => pal.text_tertiary,
         _ => Palette::mix(pal.text_tertiary, pal.text_secondary, 0.5),
     }
+}
+
+fn state_counts(threads: &[ThreadRow]) -> Vec<(&str, usize)> {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for thread in threads {
+        match counts.iter_mut().find(|(code, _)| *code == thread.state) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((thread.state.as_str(), 1)),
+        }
+    }
+    // A state keeps its place from one incident to the next even when its count changes.
+    let usual = ["R", "B", "P", "CW", "MW", "S", "Z"];
+    counts.sort_by_key(|&(code, _)| (usual.iter().position(|s| *s == code).unwrap_or(usual.len()), code));
+    counts
+}
+
+fn matches_thread(thread: &ThreadRow, state: Option<&str>, needle: &str) -> bool {
+    state.is_none_or(|s| thread.state == s)
+        && (needle.is_empty()
+            || thread.name.to_lowercase().contains(needle)
+            || state_word(&thread.state).to_lowercase().contains(needle)
+            || (thread.state == "R" && "running".contains(needle))
+            || thread.frames.iter().any(|f| f.to_lowercase().contains(needle)))
+}
+
+fn state_chip(ui: &mut Ui, label: String, selected: bool, pal: &Palette) -> bool {
+    let ink = if selected { pal.accent } else { pal.text_secondary };
+    ui.add(egui::Button::selectable(selected, egui::RichText::new(label).color(ink))
+        .frame_when_inactive(true).corner_radius(8).min_size(vec2(0.0, 28.0))).clicked()
 }
 
 pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
@@ -70,31 +101,36 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         return;
     };
 
-    // Counts by state, most common first, as a sentence.
-    let mut counts: Vec<(&str, usize)> = Vec::new();
-    for t in &javacore.threads {
-        match counts.iter_mut().find(|(s, _)| *s == state_word(&t.state)) {
-            Some(c) => c.1 += 1,
-            None => counts.push((state_word(&t.state), 1)),
-        }
+    let counts = state_counts(&javacore.threads);
+    if state.state_filter.as_ref().is_some_and(|s| !counts.iter().any(|(code, _)| *code == s)) {
+        state.state_filter = None;
     }
-    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
+    let total = javacore.threads.len();
     let joined = javacore.threads.iter().filter(|t| t.joined).count();
 
     ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-    ui.horizontal(|ui| {
-        widgets::search_field(ui, cx, "threads", &mut state.filter, "Filter by name, state or frame", 300.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let breakdown = counts.iter().map(|(s, n)| format!("{n} {}", s.to_lowercase())).collect::<Vec<_>>().join(" · ");
-            label_elided(ui, &format!("{} threads · {breakdown}", javacore.threads.len()), Type::Callout, pal.text_secondary);
-        });
+    let mut changed = widgets::search_field(ui, cx, "threads", &mut state.filter, "Filter by name, state or frame", ui.available_width().min(300.0));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+        if state_chip(ui, format!("All {total}"), state.state_filter.is_none(), &pal) {
+            changed |= state.state_filter.take().is_some();
+        }
+        for (code, count) in counts {
+            let selected = state.state_filter.as_deref() == Some(code);
+            if state_chip(ui, format!("{} {count}", state_word(code)), selected, &pal) && !selected {
+                state.state_filter = Some(code.to_owned());
+                changed = true;
+            }
+        }
     });
-    let roots_line = if joined == javacore.threads.len() {
-        "Every thread was found in the heap dump, so everything their stacks hold is counted as live.".to_string()
+    let roots_line = if total == 0 {
+        "The javacore has no recorded threads.".to_string()
+    } else if joined == total {
+        "Every thread matched a Thread object in the heap dump.".to_string()
     } else if joined == 0 {
-        "No thread was found in the heap dump, so what their stacks hold is reached only through other roots.".to_string()
+        "None of these threads matched a Thread object in the heap dump.".to_string()
     } else {
-        format!("{joined} of {} threads were found in the heap dump; what their stacks hold is counted as live.", javacore.threads.len())
+        format!("{joined} of {total} threads matched Thread objects in the heap dump.")
     };
     label_elided(ui, &roots_line, Type::Caption, pal.text_tertiary);
 
@@ -103,18 +139,25 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         .threads
         .iter()
         .enumerate()
-        .filter(|(_, t)| needle.is_empty() || t.name.to_lowercase().contains(&needle) || state_word(&t.state).to_lowercase().contains(&needle) || t.frames.iter().any(|f| f.to_lowercase().contains(&needle)))
+        .filter(|(_, t)| matches_thread(t, state.state_filter.as_deref(), &needle))
         .collect();
+    if state.state_filter.is_some() || !needle.is_empty() {
+        label(ui, &format!("Showing {} of {total} threads", shown.len()), Type::Caption, pal.text_secondary);
+    }
 
     let top = ui.cursor().top();
     let job = v.job();
     let time_matches = |t: &ThreadRow| !needle.is_empty() && !t.name.to_lowercase().contains(&needle) && t.frames.iter().any(|f| f.to_lowercase().contains(&needle));
     let mut toggled = None;
-    ScrollArea::vertical().id_salt(("threads", v.view.id)).auto_shrink([false, false]).show(ui, |ui| {
+    let mut scroll = ScrollArea::vertical().id_salt(("threads", v.view.id)).auto_shrink([false, false]);
+    if changed {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    scroll.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(4.0);
-        if shown.is_empty() {
-            super::waiting(ui, cx, "No thread matches", &format!("No thread name, state or frame contains \u{201c}{}\u{201d}.", state.filter.trim()));
+        if shown.is_empty() && total > 0 {
+            super::waiting(ui, cx, "No matching threads", "Change the search text or select All to look across states.");
         }
         for (index, t) in &shown {
             // A thread whose frames matched the filter opens by itself, so the match is visible.
@@ -216,6 +259,34 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
         if !state.expanded.remove(&i) {
             state.expanded.insert(i);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_states_combine_with_name_and_frame_search() {
+        let threads = [
+            ThreadRow { state: "R".into(), name: "Parked task observer".into(), ..Default::default() },
+            ThreadRow { state: "P".into(), name: "Runner".into(), frames: vec!["queue.take".into()], ..Default::default() },
+            ThreadRow { state: "B".into(), name: "Runner".into(), frames: vec!["queue.take".into()], ..Default::default() },
+            ThreadRow { state: "P".into(), name: "Idle".into(), ..Default::default() },
+            ThreadRow::default(),
+            ThreadRow { state: "CUSTOM".into(), ..Default::default() },
+        ];
+        let list = |state, needle| threads.iter().enumerate()
+            .filter_map(|(i, t)| matches_thread(t, state, needle).then_some(i)).collect::<Vec<_>>();
+        assert_eq!(state_counts(&threads), [("R", 1), ("B", 1), ("P", 2), ("", 1), ("CUSTOM", 1)]);
+        assert_eq!(list(Some("P"), ""), [1, 3]);
+        assert_eq!(list(Some("P"), "queue"), [1]);
+        assert_eq!(list(Some("B"), "runner"), [2]);
+        assert_eq!(list(None, "parked"), [0, 1, 3]);
+        assert_eq!(list(Some("R"), "running"), [0]);
+        assert_eq!(list(Some(""), ""), [4]);
+        assert_eq!(list(Some("CUSTOM"), ""), [5]);
+        assert!(list(Some("B"), "idle").is_empty());
     }
 }
 

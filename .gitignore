@@ -5,6 +5,12 @@
 /TenureData/
 tenure.portable
 .DS_Store
+# Local Apple signing and notarization credentials
+*.p8
+*.p12
+*.pfx
+*.keychain
+*.keychain-db
 __pycache__/
 *.pyc
 *.phd

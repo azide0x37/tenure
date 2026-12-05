@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check tracked source for signing material
+        run: bash scripts/check-signing-material.sh
       - run: rustup update stable --no-self-update
       - run: cargo test --locked -p tenure-capture -p tenure-core -p tenure-engine -p tenure-watch -- --test-threads=1
       - run: cargo test --locked -p hprof-analyzer --lib -- --test-threads=1

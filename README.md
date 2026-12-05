@@ -1,7 +1,7 @@
 # <img src="crates/tenure-app/assets/tenure-256.png" width="40" height="40" align="top" alt=""> Tenure
 
 [![Latest release](https://img.shields.io/github/v/release/azide0x37/tenure?label=release&color=5855b6)](https://github.com/azide0x37/tenure/releases/latest)
-[![Release builds](https://github.com/azide0x37/tenure/actions/workflows/release.yml/badge.svg)](https://github.com/azide0x37/tenure/actions/workflows/release.yml)
+[![Build and test](https://github.com/azide0x37/tenure/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/azide0x37/tenure/actions/workflows/release.yml)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-446787)](LICENSE)
 
 Tenure is a desktop heap analyzer for IBM Java and Eclipse OpenJ9. Leave it open on your laptop, watching the shared folder where your servers send JVM dumps. When a new incident folder appears, Tenure matches the heap dump with any javacore, Snap trace, or system core from the same event. Open the incident to see which classes fill the heap and follow references from one object to the next.
@@ -53,7 +53,11 @@ Choose an empty folder in Tenure, then save the 10 KB example dump there. Its hi
 
 The Mac disk image contains one universal app with a Metal renderer. Starting with v0.1.1, the app and disk image carry a Developer ID signature and a stapled Apple notarization ticket so Gatekeeper can verify them offline. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
-The release workflow builds both downloads from the source in this repository. The Windows executable includes the third-party notices in its resources. The Mac app includes them in `Contents/Resources`. [Release workflow](.github/workflows/release.yml) · [Windows build script](scripts/build-windows.sh) · [macOS build script](scripts/build-macos.sh)
+GitHub Actions builds both platforms on pull requests, on `main`, and on version tags. The maintainer signs and notarizes the official Mac download on their Mac. The Windows executable embeds its third-party notices. The Mac app includes them in `Contents/Resources`. [Build workflow](.github/workflows/release.yml) · [Windows build script](scripts/build-windows.sh) · [macOS build script](scripts/build-macos.sh)
+
+## Contributing
+
+Run the demo, try a change against a small synthetic heap, or help reproduce an issue. The contributor guide maps the codebase and explains how to test and submit a change. [Contributor guide](contributors.md) · [Security reporting](SECURITY.md)
 
 ## Source and credits
 

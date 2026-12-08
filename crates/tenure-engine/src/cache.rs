@@ -7,7 +7,7 @@
 //! Anything else in the cache directory (the analyzer's admission records, files another part
 //! of Tenure keeps there) is left alone.
 //!
-//! A run directory in use is claimed: [`claim`] keeps a locked `.in-use` file in it for as
+//! A run directory in use is claimed: [`reserve`] keeps a locked `.in-use` file in it for as
 //! long as the run or its loaded result lives, so pruning skips it even when the run belongs
 //! to another Tenure process. The lock is the operating system's, so a crashed process leaves
 //! nothing claimed. Unclaimed directories are first renamed aside (`<name>.deleting`) and only
@@ -47,7 +47,7 @@ const DELETING: &str = ".deleting";
 /// The claim file inside a run directory in use.
 const IN_USE: &str = ".in-use";
 
-/// A run directory in use; see [`claim`]. Dropping it releases the directory (and removes it
+/// A run directory in use; see [`reserve`]. Dropping it releases the directory (and removes it
 /// if nothing but the claim was ever written there).
 #[derive(Debug)]
 pub struct Claim {
@@ -55,19 +55,57 @@ pub struct Claim {
     dir: PathBuf,
 }
 
+/// Serializes directory creation, marker transitions, and eviction across processes.
+fn directory_lock(root: &Path) -> io::Result<File> {
+    let lock = File::options().read(true).write(true).create(true).truncate(false).open(root.join(".cache-lifecycle.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+impl Claim {
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+}
+
 impl Drop for Claim {
     fn drop(&mut self) {
-        // Close (and so unlock) before deleting: Windows keeps a deleted file that is still open.
+        let Some(root) = self.dir.parent() else { return };
+        let Ok(_guard) = directory_lock(root) else { return };
         drop(self.file.take());
         let _ = fs::remove_file(self.dir.join(IN_USE));
         let _ = fs::remove_dir(&self.dir);
     }
 }
 
-/// Create `dir` if needed and mark it in use until the returned claim is dropped. Fails with
-/// `ResourceBusy` if another claim (this process or another) holds it.
+/// Acquire a new directory. A job ticket is local to one engine, so another
+/// process may already have used the preferred suffix.
+pub fn reserve(root: &Path, instance: u64, revision: u32, preferred: u64) -> io::Result<Claim> {
+    fs::create_dir_all(root)?;
+    let _guard = directory_lock(root)?;
+    let mut suffix = preferred;
+    loop {
+        let dir = root.join(run_dir_name(instance, revision, suffix));
+        match fs::create_dir(&dir) {
+            Ok(()) => return lock_marker(&dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                suffix = suffix.checked_add(1).ok_or_else(|| io::Error::other("Run directory numbers exhausted"))?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Mark a run directory in use until its claim is dropped.
 pub fn claim(dir: &Path) -> io::Result<Claim> {
+    let root = dir.parent().ok_or_else(|| io::Error::other("Run directory has no parent"))?;
+    fs::create_dir_all(root)?;
+    let _guard = directory_lock(root)?;
     fs::create_dir_all(dir)?;
+    lock_marker(dir)
+}
+
+fn lock_marker(dir: &Path) -> io::Result<Claim> {
     let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(IN_USE))?;
     match file.try_lock() {
         Ok(()) => Ok(Claim { file: Some(file), dir: dir.to_path_buf() }),
@@ -80,7 +118,7 @@ pub fn claim(dir: &Path) -> io::Result<Claim> {
 /// lock is mandatory and a read would fail).
 fn claimed(dir: &Path) -> bool {
     match File::options().read(true).write(true).open(dir.join(IN_USE)) {
-        Ok(file) => matches!(file.try_lock(), Err(TryLockError::WouldBlock)),
+        Ok(file) => file.try_lock().is_err(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
         // Present but not openable: being deleted, or unreadable. Leave the directory alone.
         Err(_) => true,
@@ -106,13 +144,13 @@ pub fn highest_job(cache_dir: &Path) -> u64 {
 /// `protected` holds the directories of runs that are running or loaded. A directory that
 /// cannot be removed (in use) is skipped, never an error.
 pub fn prune(cache_dir: &Path, cap_bytes: u64, protected: &HashSet<PathBuf>) -> io::Result<Pruned> {
-    let entries = match fs::read_dir(cache_dir) {
-        Ok(entries) => entries,
+    let _guard = match directory_lock(cache_dir) {
+        Ok(guard) => guard,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Pruned::default()),
         Err(e) => return Err(e),
     };
     let mut runs = Vec::new();
-    for entry in entries.flatten() {
+    for entry in fs::read_dir(cache_dir)?.flatten() {
         let path = entry.path();
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         let name = entry.file_name();

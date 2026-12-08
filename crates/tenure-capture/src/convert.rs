@@ -21,7 +21,7 @@ use tenure_core::{Progress, RootMode, RunInputs, Stage};
 use tenure_core::{DumpKind, Stamp};
 
 use crate::catalog::{catalog, Catalog, IdSet};
-use crate::containers::{short_name, unwrap_capture, Extra, Location};
+use crate::containers::{short_name, unwrap_with_budget, Expansion, Extra, Location};
 use crate::ddr::{compatible_layout, ArrayRecovery};
 use crate::error::{CaptureError, Result};
 use crate::fields::{attach_fields, vm_root_candidates, CoreRecovery, Native};
@@ -132,7 +132,7 @@ struct Source {
 /// A companion that could not be used: a warning card, as the workbench showed, and the run
 /// goes on without it. Cancellation is the one error that stops the run.
 fn unusable(cards: &mut Vec<EvidenceCard>, title: String, input: Option<&Input>, e: CaptureError) -> Result<()> {
-    if matches!(e, CaptureError::Cancelled) {
+    if matches!(&e, CaptureError::Cancelled) || matches!(&e, CaptureError::Io(io) if io.kind() == std::io::ErrorKind::FileTooLarge) {
         return Err(e);
     }
     let message = e.to_string();
@@ -147,6 +147,7 @@ fn unusable(cards: &mut Vec<EvidenceCard>, title: String, input: Option<&Input>,
 /// Unwrap and map one companion (`unwrapCapture` in `companion`). `None` after a warning card.
 fn open_companion(
     source: &Source,
+    budget: &Expansion,
     role: DumpKind,
     dir: &Path,
     notes: &mut Vec<String>,
@@ -174,7 +175,7 @@ fn open_companion(
             }
         };
     }
-    match unwrap_capture(&source.location, role, dir, notes, observer).and_then(|u| {
+    match unwrap_with_budget(&source.location, role, dir, notes, budget, observer).and_then(|u| {
         let input = Input::open_cancellable(&u.path, &|| observer.cancelled())?;
         Ok(input.renamed(u.name.as_str()))
     }) {
@@ -267,6 +268,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
     observer.progress(Progress::new(Stage::Read, None, "Reading dump headers"));
     let inputs = request.inputs;
     let dir = request.out_dir;
+    let budget = Expansion::for_cache(dir);
     let outer = Input::open_cancellable(&inputs.heap, &|| observer.cancelled())?;
     let modified = outer.modified();
     let outer_sig = signature(&outer);
@@ -274,7 +276,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
     let mut extra: Vec<Extra> = Vec::new();
     let input = if outer_sig.kind.is_container() || outer_sig.kind.is_unsupported_container() {
         fs::create_dir_all(dir)?;
-        let u = unwrap_capture(&Location::file(&inputs.heap), DumpKind::Phd, dir, &mut notes, observer)?;
+        let u = unwrap_with_budget(&Location::file(&inputs.heap), DumpKind::Phd, dir, &mut notes, &budget, observer)?;
         extra = u.extra;
         Input::open_cancellable(&u.path, &|| observer.cancelled())?.renamed(u.name.as_str())
     } else {
@@ -321,7 +323,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
 
     let mut jc: Option<(Javacore, bool)> = None;
     if let Some(src) = &java_source {
-        if let Some(input) = open_companion(src, DumpKind::Javacore, dir, &mut notes, &mut cards, observer)? {
+        if let Some(input) = open_companion(src, &budget, DumpKind::Javacore, dir, &mut notes, &mut cards, observer)? {
             match Javacore::read(&input) {
                 Ok(j) => jc = Some((j, src.stated)),
                 Err(e) => unusable(&mut cards, input.name().to_string(), Some(&input), e)?,
@@ -330,7 +332,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
     }
     let mut snap: Option<Snap> = None;
     if let Some(src) = &snap_source {
-        if let Some(input) = open_companion(src, DumpKind::Snap, dir, &mut notes, &mut cards, observer)? {
+        if let Some(input) = open_companion(src, &budget, DumpKind::Snap, dir, &mut notes, &mut cards, observer)? {
             match Snap::read(&input) {
                 Ok(s) => snap = Some(s),
                 Err(e) => unusable(&mut cards, input.name().to_string(), Some(&input), e)?,
@@ -343,7 +345,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
             return Err(CaptureError::Cancelled);
         }
         observer.progress(Progress::new(Stage::Read, None, "Reading system core"));
-        if let Some(input) = open_companion(src, DumpKind::Core, dir, &mut notes, &mut cards, observer)? {
+        if let Some(input) = open_companion(src, &budget, DumpKind::Core, dir, &mut notes, &mut cards, observer)? {
             let kind = signature(&input).kind;
             if kind != SigKind::JavacoreText {
                 let diag = input.clone();

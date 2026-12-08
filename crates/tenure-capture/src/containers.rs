@@ -222,6 +222,58 @@ impl<R: Read> Read for Counting<R> {
     }
 }
 
+/// Shared by every decoder, spill and extracted member in one conversion.
+#[derive(Clone)]
+pub struct Expansion {
+    limit: u64,
+    used: Rc<Cell<u64>>,
+    exhausted: Rc<Cell<bool>>,
+}
+
+impl Expansion {
+    pub fn new(limit: u64) -> Self {
+        Self { limit, used: Rc::new(Cell::new(0)), exhausted: Rc::new(Cell::new(false)) }
+    }
+
+    pub fn for_cache(dir: &Path) -> Self {
+        // Leave 10% free for other users of the volume and subsequent analysis.
+        // If the OS cannot report capacity, apply a conservative 512 MiB bound.
+        Self::new(crate::space::free_bytes(dir).map_or(512 << 20, |free| free - free.div_ceil(10)))
+    }
+
+    fn check(&self, bytes: u64) -> io::Result<()> {
+        if bytes > self.limit.saturating_sub(self.used.get()) {
+            self.exhausted.set(true);
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, format!(
+                "Archive expansion exceeds the {} byte allowance for this operation (including nested decoding and temporary files). Free cache space or extract the selected dump separately.",
+                self.limit)));
+        }
+        Ok(())
+    }
+
+    fn charge(&self, bytes: u64) -> io::Result<()> {
+        self.check(bytes)?;
+        self.used.set(self.used.get() + bytes);
+        Ok(())
+    }
+}
+
+struct Expanded<R> {
+    inner: R,
+    budget: Expansion,
+}
+
+impl<R: Read> Read for Expanded<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // One byte past the allowance distinguishes exact EOF from excess data.
+        let max = self.budget.limit.saturating_sub(self.budget.used.get()).saturating_add(1);
+        let len = buf.len().min(usize::try_from(max).unwrap_or(usize::MAX));
+        let n = self.inner.read(&mut buf[..len])?;
+        self.budget.charge(n as u64)?;
+        Ok(n)
+    }
+}
+
 /// Deflate cannot expand data by more than about 1032:1. A stream that does is not a genuine
 /// compressed file, and continuing would only fill the disk.
 struct RatioGuard<R> {
@@ -385,14 +437,11 @@ impl<'a> Src<'a> {
 }
 
 /// Wrap a source in a gzip decoder, counting what it produces against `budget`.
-fn gunzip<'a>(src: Src<'a>, name: &str, budget: Option<Rc<Cell<u64>>>, meter: Option<Rc<Cell<u64>>>) -> Src<'a> {
+fn gunzip<'a>(src: Src<'a>, name: &str, budget: &Expansion, meter: Option<Rc<Cell<u64>>>) -> Src<'a> {
     let consumed = Rc::new(Cell::new(0));
     let raw = Counting { inner: src.into_reader(meter), count: consumed.clone() };
     let guarded = RatioGuard { inner: MultiGzDecoder::new(raw), input: consumed, output: 0, name: name.to_string() };
-    let reader: Box<dyn Read + 'a> = match budget {
-        Some(count) => Box::new(Counting { inner: guarded, count }),
-        None => Box::new(guarded),
-    };
+    let reader = Expanded { inner: guarded, budget: budget.clone() };
     Src::Stream { reader: Peekable::new(reader), size: None }
 }
 
@@ -504,7 +553,7 @@ pub fn zip_entries(input: &Input) -> Result<Vec<ZipEntry>> {
 
 /// Open one member. Port of `open` inside `zipEntries`: the checks run here, the size and CRC
 /// are checked as the bytes are read.
-fn zip_open(input: &Input, e: &ZipEntry) -> Result<Src<'static>> {
+fn zip_open(input: &Input, e: &ZipEntry, budget: &Expansion) -> Result<Src<'static>> {
     if e.flags & 1 != 0 {
         return Err(CaptureError::format("Encrypted ZIP member. Select its decrypted local file."));
     }
@@ -523,7 +572,7 @@ fn zip_open(input: &Input, e: &ZipEntry) -> Result<Src<'static>> {
             let raw = Counting { inner: InputReader::new(data, None), count: consumed.clone() };
             let guarded = RatioGuard { inner: DeflateDecoder::new(raw), input: consumed, output: 0, name: short_name(&e.name).to_string() };
             let checked = ZipCheck { inner: guarded, size: e.size, crc: e.crc, seen: 0, sum: Crc::new() };
-            Ok(Src::Stream { reader: Peekable::new(checked), size: Some(e.size) })
+            Ok(Src::Stream { reader: Peekable::new(Expanded { inner: checked, budget: budget.clone() }), size: Some(e.size) })
         }
         m => Err(CaptureError::format(format!("ZIP compression method {m} requires extracting the selected member first."))),
     }
@@ -764,7 +813,7 @@ pub struct PeekOptions {
 
 impl Default for PeekOptions {
     fn default() -> Self {
-        PeekOptions { head: 256 * 1024, budget: 1 << 30 }
+        PeekOptions { head: 256 * 1024, budget: crate::probe::PEEK_BUDGET }
     }
 }
 
@@ -814,9 +863,14 @@ const NESTED_ZIP_IN_MEMORY: u64 = 64 << 20;
 /// List what a file holds. A plain file lists as itself; containers are opened recursively.
 pub fn peek(path: &Path, options: &PeekOptions) -> Result<Listing> {
     let input = Input::open(path)?;
-    let mut walker = Walker { options: options.clone(), inflated: Rc::new(Cell::new(0)), members: Vec::new(), complete: true };
+    let mut walker = Walker { options: options.clone(), inflated: Expansion::new(options.budget), members: Vec::new(), complete: true };
     let at = Ctx { location: Location::file(path), path: String::new(), name: input.name().to_string(), containers: Vec::new(), depth: 0 };
-    walker.walk(Src::Slice { input, check: None }, at, true)?;
+    let result = walker.walk(Src::Slice { input, check: None }, at, true);
+    if walker.over_budget() {
+        walker.complete = false;
+    } else {
+        result?;
+    }
     Ok(Listing { members: walker.members, complete: walker.complete })
 }
 
@@ -846,14 +900,14 @@ impl Ctx {
 
 struct Walker {
     options: PeekOptions,
-    inflated: Rc<Cell<u64>>,
+    inflated: Expansion,
     members: Vec<Member>,
     complete: bool,
 }
 
 impl Walker {
     fn over_budget(&self) -> bool {
-        self.inflated.get() > self.options.budget
+        self.inflated.exhausted.get()
     }
 
     fn leaf(&mut self, at: &Ctx, signature: Signature, head: Vec<u8>, size: Option<u64>, problem: Option<String>) {
@@ -903,7 +957,7 @@ impl Walker {
         }
         match sig.kind {
             SigKind::Gzip => {
-                let inner = gunzip(src, &at.name, Some(self.inflated.clone()), None);
+                let inner = gunzip(src, &at.name, &self.inflated, None);
                 let mut next = at.clone();
                 next.location = at.location.join(Step::Gzip);
                 next.name = strip_gz(&at.name).to_string();
@@ -940,7 +994,7 @@ impl Walker {
                 };
                 for e in entries {
                     let next = at.member(SigKind::Zip, &e.name);
-                    match zip_open(&input, &e) {
+                    match zip_open(&input, &e, &self.inflated) {
                         Ok(member) => self.walk(member, next, false)?,
                         Err(err) => {
                             let sig = signature_of_head(&[], e.size, &next.name);
@@ -1045,7 +1099,7 @@ impl Walker {
                                     }
                                 }
                                 Err(e) => {
-                                    member.problem = Some(from_io(e, &at.name).to_string());
+                                    if !self.over_budget() { member.problem = Some(from_io(e, &at.name).to_string()); }
                                     break;
                                 }
                             }
@@ -1069,13 +1123,17 @@ pub fn locate(virtual_path: &Path) -> Result<Location> {
         .ancestors()
         .find(|p| p.is_file())
         .ok_or_else(|| CaptureError::format(format!("{} is no longer there.", virtual_path.display())))?;
-    let listing = peek(archive, &PeekOptions { head: 512, budget: u64::MAX })?;
+    let listing = peek(archive, &PeekOptions { head: 512, budget: crate::probe::PEEK_BUDGET })?;
+    let complete = listing.complete;
     listing
         .members
         .into_iter()
         .find(|m| m.virtual_path() == virtual_path)
         .map(|m| m.location)
         .ok_or_else(|| {
+            if !complete {
+                return CaptureError::format(format!("The archive listing reached its preview limit before {}. Extract the member locally and select it again.", virtual_path.display()));
+            }
             CaptureError::format(format!(
                 "{} no longer holds {}. The archive may have been replaced; drop it again.",
                 archive.display(),
@@ -1092,6 +1150,7 @@ pub fn locate(virtual_path: &Path) -> Result<Location> {
 struct Opener<'o> {
     dir: &'o Path,
     spills: Vec<PathBuf>,
+    budget: Expansion,
     meter: Rc<Cell<u64>>,
 }
 
@@ -1104,8 +1163,8 @@ impl Drop for Opener<'_> {
 }
 
 impl<'o> Opener<'o> {
-    fn new(dir: &'o Path) -> Opener<'o> {
-        Opener { dir, spills: Vec::new(), meter: Rc::new(Cell::new(0)) }
+    fn new(dir: &'o Path, budget: &Expansion) -> Opener<'o> {
+        Opener { dir, budget: budget.clone(), spills: Vec::new(), meter: Rc::new(Cell::new(0)) }
     }
 
     /// The source at `location`, its display name and its archive's size.
@@ -1120,7 +1179,7 @@ impl<'o> Opener<'o> {
             }
             match step {
                 Step::Gzip => {
-                    src = gunzip(src, &name, None, Some(self.meter.clone()));
+                    src = gunzip(src, &name, &self.budget, Some(self.meter.clone()));
                     name = strip_gz(&name).to_string();
                 }
                 Step::Member(member) => {
@@ -1130,7 +1189,8 @@ impl<'o> Opener<'o> {
                             let input = self.random_access(src, &name, observer)?;
                             let entries = zip_entries(&input)?;
                             let e = entries.iter().find(|e| &e.name == member).ok_or_else(|| missing(&name, member))?;
-                            zip_open(&input, e)?
+                            self.budget.check(e.size)?;
+                            zip_open(&input, e, &self.budget)?
                         }
                         Some(SigKind::Tar) => match src {
                             Src::Slice { input, .. } => {
@@ -1171,7 +1231,7 @@ impl<'o> Opener<'o> {
                 fs::create_dir_all(self.dir)?;
                 let path = self.dir.join(format!(".{}.{}.spill", sanitize(name), std::process::id()));
                 self.spills.push(path.clone());
-                copy_to(reader, &path, name, None, &self.meter.clone(), 0, observer)?;
+                copy_to(reader, &path, name, None, &self.meter, 0, &self.budget, observer)?;
                 Input::open_cancellable(&path, &|| observer.cancelled())
             }
         }
@@ -1191,9 +1251,11 @@ fn copy_to(
     expected: Option<u64>,
     meter: &Rc<Cell<u64>>,
     archive_size: u64,
+    budget: &Expansion,
     observer: &mut dyn Observer,
 ) -> Result<u64> {
     let result = (|| -> Result<u64> {
+        budget.check(expected.unwrap_or(0))?;
         let mut out = File::create(path)?;
         let mut buf = vec![0u8; 1 << 20];
         let mut written = 0u64;
@@ -1206,6 +1268,7 @@ fn copy_to(
             if n == 0 {
                 break;
             }
+            budget.charge(n as u64)?;
             out.write_all(&buf[..n])?;
             written += n as u64;
             if written - reported >= 8 << 20 {
@@ -1218,7 +1281,7 @@ fn copy_to(
                 observer.progress(Progress::new(Stage::Unwrap, fraction, format!("Opening {name}")));
             }
         }
-        out.sync_all().ok();
+        out.sync_all()?;
         Ok(written)
     })();
     if result.is_err() {
@@ -1230,15 +1293,19 @@ fn copy_to(
 /// Write the member at `location` into `dir` under its sanitised base name and return the
 /// path. Written to a temporary name first; nothing is left behind on failure or cancel.
 pub fn extract(location: &Location, dir: &Path, observer: &mut dyn Observer) -> Result<PathBuf> {
+    extract_with_budget(location, dir, &Expansion::for_cache(dir), observer)
+}
+
+pub fn extract_with_budget(location: &Location, dir: &Path, budget: &Expansion, observer: &mut dyn Observer) -> Result<PathBuf> {
     fs::create_dir_all(dir)?;
-    let mut opener = Opener::new(dir);
+    let mut opener = Opener::new(dir, budget);
     let (src, name, archive_size) = opener.open(location, observer)?;
     let expected = src.size();
     let target = dir.join(sanitize(&name));
     let part = dir.join(format!(".{}.{}.part", sanitize(&name), std::process::id()));
     observer.progress(Progress::new(Stage::Unwrap, Some(0.0), format!("Opening {name}")));
     let meter = opener.meter.clone();
-    copy_to(src.into_reader(Some(meter.clone())), &part, &name, expected, &meter, archive_size, observer)?;
+    copy_to(src.into_reader(Some(meter.clone())), &part, &name, expected, &meter, archive_size, budget, observer)?;
     if let Err(e) = fs::rename(&part, &target) {
         let _ = fs::remove_file(&part);
         return Err(e.into());
@@ -1281,6 +1348,10 @@ pub fn unwrap_capture(
     notes: &mut Vec<String>,
     observer: &mut dyn Observer,
 ) -> Result<Unwrapped> {
+    unwrap_with_budget(start, role, dir, notes, &Expansion::for_cache(dir), observer)
+}
+
+pub(crate) fn unwrap_with_budget(start: &Location, role: DumpKind, dir: &Path, notes: &mut Vec<String>, budget: &Expansion, observer: &mut dyn Observer) -> Result<Unwrapped> {
     let mut location = start.clone();
     let mut name = start.display_name();
     let mut extra: Vec<Extra> = Vec::new();
@@ -1292,7 +1363,7 @@ pub fn unwrap_capture(
         let head = match known_head.take() {
             Some(head) => head,
             None => {
-                let mut opener = Opener::new(dir);
+                let mut opener = Opener::new(dir, budget);
                 let (mut src, _, _) = opener.open(&location, observer)?;
                 src.head(512).map_err(|e| from_io(e, &name))?
             }
@@ -1305,7 +1376,7 @@ pub fn unwrap_capture(
                 name = strip_gz(&name).to_string();
             }
             Some(kind @ (SigKind::Zip | SigKind::Tar)) => {
-                let entries = list_level(&location, kind, dir, observer)?;
+                let entries = list_level(&location, kind, dir, budget, observer)?;
                 let mut candidates: Vec<&(String, Vec<u8>)> = entries.iter().filter(|(n, _)| classify_name(n) == Some(role)).collect();
                 if candidates.is_empty() && entries.len() == 1 {
                     candidates = entries.iter().collect();
@@ -1344,14 +1415,14 @@ pub fn unwrap_capture(
             _ => break,
         }
     }
-    let path = if location.steps.is_empty() { location.archive.clone() } else { extract(&location, dir, observer)? };
+    let path = if location.steps.is_empty() { location.archive.clone() } else { extract_with_budget(&location, dir, budget, observer)? };
     Ok(Unwrapped { path, name, location, extra })
 }
 
 /// Names of the regular files at one ZIP or tar level, each with its first 512 bytes (errors
 /// opening a member are raised when it is chosen, as the workbench did, so they are not here).
-fn list_level(location: &Location, kind: SigKind, dir: &Path, observer: &mut dyn Observer) -> Result<Vec<(String, Vec<u8>)>> {
-    let mut opener = Opener::new(dir);
+fn list_level(location: &Location, kind: SigKind, dir: &Path, budget: &Expansion, observer: &mut dyn Observer) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut opener = Opener::new(dir, budget);
     let (src, name, _) = opener.open(location, observer)?;
     match (kind, src) {
         (SigKind::Zip, src) => {
@@ -1360,7 +1431,7 @@ fn list_level(location: &Location, kind: SigKind, dir: &Path, observer: &mut dyn
                 .into_iter()
                 .map(|e| {
                     // Encrypted or damaged members are reported when chosen, as the workbench did.
-                    let head = zip_open(&input, &e).ok().and_then(|mut s| s.head(512).ok()).unwrap_or_default();
+                    let head = zip_open(&input, &e, budget).ok().and_then(|mut s| s.head(512).ok()).unwrap_or_default();
                     (e.name, head)
                 })
                 .collect())

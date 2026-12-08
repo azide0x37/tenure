@@ -154,7 +154,7 @@ fn open_companion(
     observer: &mut dyn Observer,
 ) -> Result<Option<Input>> {
     let opened = if source.location.steps.is_empty() {
-        Input::open(&source.location.archive)
+        Input::open_cancellable(&source.location.archive, &|| observer.cancelled())
     } else {
         Err(CaptureError::format(""))
     };
@@ -175,7 +175,7 @@ fn open_companion(
         };
     }
     match unwrap_capture(&source.location, role, dir, notes, observer).and_then(|u| {
-        let input = Input::open(&u.path)?;
+        let input = Input::open_cancellable(&u.path, &|| observer.cancelled())?;
         Ok(input.renamed(u.name.as_str()))
     }) {
         Ok(input) => Ok(Some(input)),
@@ -267,7 +267,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
     observer.progress(Progress::new(Stage::Read, None, "Reading dump headers"));
     let inputs = request.inputs;
     let dir = request.out_dir;
-    let outer = Input::open(&inputs.heap)?;
+    let outer = Input::open_cancellable(&inputs.heap, &|| observer.cancelled())?;
     let modified = outer.modified();
     let outer_sig = signature(&outer);
     let mut notes: Vec<String> = Vec::new();
@@ -276,7 +276,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
         fs::create_dir_all(dir)?;
         let u = unwrap_capture(&Location::file(&inputs.heap), DumpKind::Phd, dir, &mut notes, observer)?;
         extra = u.extra;
-        Input::open(&u.path)?.renamed(u.name.as_str())
+        Input::open_cancellable(&u.path, &|| observer.cancelled())?.renamed(u.name.as_str())
     } else {
         outer
     };
@@ -618,7 +618,7 @@ pub fn convert(request: &ConvertRequest<'_>, observer: &mut dyn Observer) -> Res
 
     let validation = {
         let mut ticker = Ticker::start(&mut *observer, Stage::Check, "Checking HPROF structure")?;
-        let output = Input::open(&temp)?;
+        let output = Input::open_cancellable(&temp, &|| ticker.observer.cancelled())?;
         let expected = expected_counts(&cat, real_roots, recovered_only);
         validate_hprof(&output, Some(&expected), &mut |f| ticker.tick(f))?
     };

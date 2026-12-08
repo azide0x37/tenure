@@ -10,7 +10,7 @@ Tenure is a desktop heap analyzer for IBM Java and Eclipse OpenJ9. Leave it open
 
 | Download | Open the app |
 | --- | --- |
-| [Windows x64 · Tenure.exe](https://github.com/azide0x37/tenure/releases/latest/download/Tenure.exe) | Double-click the portable app on Windows 10 or 11. The v0.1.1 EXE is unsigned, so SmartScreen can show **Unknown publisher**. [Release checksums](https://github.com/azide0x37/tenure/releases/tag/v0.1.1) |
+| [Windows x64 · Tenure.exe](https://github.com/azide0x37/tenure/releases/latest/download/Tenure.exe) | Double-click the portable app on Windows 10 or 11. The portable EXE is unsigned, so SmartScreen can show **Unknown publisher**. [Release checksums](https://github.com/azide0x37/tenure/releases/latest) |
 | [macOS universal · Tenure-macOS.dmg](https://github.com/azide0x37/tenure/releases/latest/download/Tenure-macOS.dmg) | Open the disk image, drag Tenure into Applications, and launch it from Finder or the Dock. For Apple silicon and Intel Macs running macOS 14 or later. |
 
 <picture>

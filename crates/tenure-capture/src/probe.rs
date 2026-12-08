@@ -76,8 +76,21 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
         file.seek(SeekFrom::Start(total - tail_len))?;
         let mut tail = Vec::new();
         (&mut file).take(tail_len).read_to_end(&mut tail)?;
-        let core = if sig.kind == SigKind::ElfCore { Some(Input::open(path)?) } else { None };
-        fill(&mut id, head, total, Some(&tail), core.as_ref());
+        fill(&mut id, head, total, Some(&tail), None);
+        if sig.kind == SigKind::ElfCore && id.pid.is_none() && id.external.is_some() {
+            let pid = elf_pid_from(head, total, |at, width, le| {
+                let mut number = [0; 8];
+                let dest = &mut number[..width as usize];
+                if let Some(bytes) = usize::try_from(at).ok().and_then(|i| head.get(i..i.checked_add(dest.len())?)) {
+                    dest.copy_from_slice(bytes);
+                } else {
+                    file.seek(SeekFrom::Start(at)).ok()?;
+                    file.read_exact(dest).ok()?;
+                }
+                Some(crate::input::read_uint(dest, le))
+            });
+            id.pid = pid.filter(|v| id.external.is_some_and(|stamp| stamp.pid == *v));
+        }
         return Ok(vec![id]);
     }
 
@@ -276,7 +289,10 @@ fn probe_core(head: &[u8], full: Option<&Input>, id: &mut FileIdentity) {
 /// x86-64, AArch64, PowerPC and s390 only, last note wins. Reads the program headers and at
 /// most 16 MiB of notes.
 pub fn elf_process_id(input: &Input) -> Option<u32> {
-    let b = input.peek(0, 64);
+    elf_pid_from(input.peek(0, 64), input.len(), |at, width, le| input.uint(at, width, le).ok())
+}
+
+fn elf_pid_from(b: &[u8], length: u64, mut number: impl FnMut(u64, u8, bool) -> Option<u64>) -> Option<u32> {
     if b.len() < 20 || b[..4] != [0x7f, b'E', b'L', b'F'] {
         return None;
     }
@@ -286,7 +302,7 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
     }
     let (is64, le) = (cls == 2, order == 1);
     let width = if is64 { 8 } else { 4 };
-    let n = |at: u64, w: u8| input.uint(at, w, le).ok();
+    let mut n = |at: u64, w: u8| number(at, w, le);
     if n(16, 2)? != 4 {
         return None; // not ET_CORE
     }
@@ -294,9 +310,10 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
     let stride = n(if is64 { 54 } else { 42 }, 2)?;
     let mut count = n(if is64 { 56 } else { 44 }, 2)?;
     if count == 65_535 {
-        count = n(n(if is64 { 40 } else { 32 }, width)? + if is64 { 44 } else { 28 }, 4)?;
+        let section = n(if is64 { 40 } else { 32 }, width)?;
+        count = n(section.checked_add(if is64 { 44 } else { 28 })?, 4)?;
     }
-    if stride < if is64 { 56 } else { 32 } || ph.checked_add(count.checked_mul(stride)?)? > input.len() {
+    if stride < if is64 { 56 } else { 32 } || ph.checked_add(count.checked_mul(stride)?)? > length || count > NOTE_BYTES / stride {
         return None;
     }
     let machine = n(18, 2)?;
@@ -311,17 +328,17 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
             continue;
         }
         let (off, len) = (n(p + 8, 8)?, n(p + 32, 8)?);
-        let end = off.saturating_add(len.min(budget)).min(input.len());
+        let end = off.saturating_add(len.min(budget)).min(length);
         budget = budget.saturating_sub(len);
         let mut j = off;
-        while j + 12 <= end {
+        while end.saturating_sub(j) >= 12 {
             let (namesz, descsz, kind) = (n(j, 4)?, n(j + 4, 4)?, n(j + 8, 4)?);
             let desc = j + 12 + namesz.div_ceil(4) * 4;
             let next = desc + descsz.div_ceil(4) * 4;
             if next > end {
                 break;
             }
-            if kind == 3 && namesz == 5 && descsz >= 32 && input.peek(j + 12, 4) == b"CORE" {
+            if kind == 3 && namesz == 5 && descsz >= 32 && n(j + 12, 4)? == crate::input::read_uint(b"CORE", le) {
                 pid = n(desc + 24, 4).map(|v| v as u32);
             }
             j = next;

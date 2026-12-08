@@ -1,6 +1,6 @@
 # Tenure — design
 
-These are the design notes for the native port. References to `work/` name the original workbench and its external validation captures. To include that optional corpus in the tests, set `TENURE_TEST_FIXTURES` to its directory or put it under `fixtures/` in this checkout. The application and its built-in self-test build from this repository.
+These are the design notes for the native port. References to `work/` name the original workbench and its external validation captures. The checkout includes a small reference corpus for CI. See [the contributor guide](contributors.md#test-a-change) to run the full workbench comparisons. The application and its built-in self-test build from this repository.
 
 Tenure is a single, portable Windows executable that watches a folder for IBM Java / OpenJ9
 diagnostic files, works out which of them belong to the same dump event, and analyses each event

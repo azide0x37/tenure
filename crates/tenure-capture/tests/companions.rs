@@ -10,8 +10,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
+#[path = "../../../test-support/golden.rs"]
+mod golden;
 
 use serde_json::{json, Map, Value};
 use tenure_capture::containers::{unwrap_capture, Location};
@@ -79,36 +79,40 @@ fn digest(full: &Value) -> Value {
 }
 
 #[test]
+fn formatted_snap_matches_the_workbench() {
+    let expected: Value = serde_json::from_str(include_str!("companions_expected.json")).unwrap();
+    let key = "revision-test/fixtures/formatted/Snap.20261204.101333.82225.0003.trc#snap";
+    check(key, &expected[key]);
+}
+
+#[test]
+#[ignore = "requires the external workbench javacores and Snap traces"]
 fn readers_match_the_workbench() {
     let expected: Value = serde_json::from_str(include_str!("companions_expected.json")).unwrap();
-    let work = fixtures::root();
+    for (key, want) in expected.as_object().unwrap() {
+        check(key, want);
+    }
+}
+
+fn check(key: &str, want: &Value) {
     let dump: Option<PathBuf> = std::env::var_os("TENURE_DUMP_DIR").map(PathBuf::from);
     let scratch = tempfile::tempdir().unwrap();
-    let mut checked = 0;
-    for (key, want) in expected.as_object().unwrap() {
-        let (label, word) = key.rsplit_once('#').unwrap();
-        let path = work.join(label);
-        if !path.exists() {
-            println!("note: fixture {label} is absent; skipped");
-            continue;
-        }
-        let role = if word == "java" { DumpKind::Javacore } else { DumpKind::Snap };
-        let mut notes = Vec::new();
-        let inner = unwrap_capture(&Location::file(&path), role, &scratch.path().join(format!("u{checked}")), &mut notes, &mut Silent).unwrap();
-        let input = Input::open(&inner.path).unwrap().renamed(inner.name.as_str());
-        let full = if role == DumpKind::Javacore { Javacore::read(&input).map(|j| javacore_json(&j)) } else { Snap::read(&input).map(|s| snap_json(&s)) };
-        let got = match full {
-            Ok(full) => {
-                if let Some(dir) = &dump {
-                    fs::create_dir_all(dir).unwrap();
-                    fs::write(dir.join(format!("{}.json", key.replace(['/', '\\'], "_"))), serde_json::to_string_pretty(&full).unwrap()).unwrap();
-                }
-                digest(&full)
+    let (label, word) = key.rsplit_once('#').unwrap();
+    let path = golden::required(label);
+    let role = if word == "java" { DumpKind::Javacore } else { DumpKind::Snap };
+    let mut notes = Vec::new();
+    let inner = unwrap_capture(&Location::file(&path), role, &scratch.path().join("unwrapped"), &mut notes, &mut Silent).unwrap();
+    let input = Input::open(&inner.path).unwrap().renamed(inner.name.as_str());
+    let full = if role == DumpKind::Javacore { Javacore::read(&input).map(|j| javacore_json(&j)) } else { Snap::read(&input).map(|s| snap_json(&s)) };
+    let got = match full {
+        Ok(full) => {
+            if let Some(dir) = &dump {
+                fs::create_dir_all(dir).unwrap();
+                fs::write(dir.join(format!("{}.json", key.replace(['/', '\\'], "_"))), serde_json::to_string_pretty(&full).unwrap()).unwrap();
             }
-            Err(e) => json!({"error": e.to_string()}),
-        };
-        assert_eq!(&got, want, "{key}");
-        checked += 1;
-    }
-    println!("{checked} javacore and Snap results match");
+            digest(&full)
+        }
+        Err(e) => json!({"error": e.to_string()}),
+    };
+    assert_eq!(&got, want, "{key}");
 }

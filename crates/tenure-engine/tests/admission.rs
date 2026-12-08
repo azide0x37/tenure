@@ -9,10 +9,10 @@
 //! The memory figures are overridden process-wide, so this file is its own test binary with a
 //! single test.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
+#[path = "../../../test-support/golden.rs"]
+mod golden;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
@@ -21,14 +21,6 @@ use tenure_core::instance::InstanceId;
 use tenure_core::report::RunReport;
 use tenure_core::{DumpKind, JobId, RunInputs, RunOptions, RunRequest};
 use tenure_engine::{Answer, Engine, EngineConfig, EngineEvent, Query, DEFAULT_CACHE_CAP_BYTES};
-
-fn fixture(name: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join("browser-test").join(name);
-    path.is_file().then_some(path).or_else(|| {
-        eprintln!("note: {name} is not present; skipping");
-        None
-    })
-}
 
 /// Total and available memory such that the admission ceiling (three quarters of the total)
 /// is `ceiling` give or take two bytes, and availability never binds.
@@ -97,7 +89,7 @@ impl Harness {
 
 #[test]
 fn the_least_recently_used_result_makes_room_before_a_refusal() {
-    let Some(path) = fixture("web-openj9-sample.hprof") else { return };
+    let path = golden::required("browser-test/web-openj9-sample.hprof");
     // Plenty, to measure what one loaded result keeps reserved.
     override_memory_limits(limits(1 << 40));
     let cache = tempfile::tempdir().unwrap();

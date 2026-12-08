@@ -11,9 +11,9 @@
 //!   instance fields, core array contents and the fallback CSV).
 //!
 //! The header timestamp was the PHD's last-modified time; it is read back from the golden.
-//! Missing fixtures skip with a note. The ibm8 comparison is `#[ignore]`d for time and disk:
+//! Constructed cores run from a clean checkout. The IBM Java 8 case requires the external corpus:
 //!
-//!     cargo test --release -p tenure-capture --test golden_capture -- --ignored --nocapture
+//!     cargo test --release -p tenure-capture --test golden_capture ibm8_matches_workbench -- --ignored --exact
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,30 +25,9 @@ use tenure_core::report::Tone;
 use tenure_core::run::Companion;
 use tenure_core::{DumpKind, RootMode, RunInputs};
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
-
-fn fixture(rel: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join(rel);
-    if path.exists() {
-        Some(path)
-    } else {
-        eprintln!("skipped: fixture {} is not present", path.display());
-        None
-    }
-}
-
-/// The one file in `dir` ending with `suffix` (`file()` in check.cjs).
-fn member(dir: &str, suffix: &str) -> Option<PathBuf> {
-    let dir = fixture(dir)?;
-    let found = fs::read_dir(&dir).ok()?.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
-        p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(suffix))
-    });
-    if found.is_none() {
-        eprintln!("skipped: no *{suffix} in {}", dir.display());
-    }
-    found
-}
+#[path = "../../../test-support/golden.rs"]
+mod golden;
+use golden::required;
 
 fn companion(path: &Path, tolerance_secs: i64, stated: bool) -> Option<Companion> {
     Some(Companion { path: path.to_path_buf(), stated, tolerance_secs })
@@ -139,11 +118,11 @@ fn check_with_csv(inputs: RunInputs, golden: &Path) -> (tenure_capture::Conversi
     (conversion, csv)
 }
 
-fn capture_inputs() -> Option<(RunInputs, PathBuf)> {
-    let phd = member("browser-test/capture", ".phd")?;
-    let java = member("browser-test/capture", ".txt")?;
-    let snap = member("browser-test/capture", ".trc")?;
-    let golden = fixture("browser-test/web-capture.hprof")?;
+fn capture_inputs() -> (RunInputs, PathBuf) {
+    let phd = required("browser-test/capture/heapdump.20261204.101333.82225.0001.phd");
+    let java = required("browser-test/capture/javacore.20261204.101333.82225.0002.txt");
+    let snap = required("browser-test/capture/Snap.20261204.101333.82225.0003.trc");
+    let golden = required("browser-test/web-capture.hprof");
     let inputs = RunInputs {
         heap: phd,
         heap_kind: DumpKind::Phd,
@@ -151,12 +130,13 @@ fn capture_inputs() -> Option<(RunInputs, PathBuf)> {
         snap: companion(&snap, 0, false),
         core: None,
     };
-    Some((inputs, golden))
+    (inputs, golden)
 }
 
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn capture_matches_workbench() {
-    let Some((inputs, golden)) = capture_inputs() else { return };
+    let (inputs, golden) = capture_inputs();
     let c = check(inputs, &golden);
     // The numbers the workbench logged for this set (final-chrome.log).
     assert_eq!(c.roots.thread_roots, 24);
@@ -184,9 +164,10 @@ fn capture_matches_workbench() {
 /// check.cjs: the gzipped PHD with the javacore joins the same threads, and (the Snap being
 /// context only) writes the same bytes.
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn gzipped_capture_matches_workbench() {
-    let Some((mut inputs, golden)) = capture_inputs() else { return };
-    let Some(gz) = fixture("browser-test/heapdump.20261204.101333.82225.0001.phd.gz") else { return };
+    let (mut inputs, golden) = capture_inputs();
+    let gz = required("browser-test/heapdump.20261204.101333.82225.0001.phd.gz");
     inputs.heap = gz;
     inputs.snap = None;
     let c = check(inputs, &golden);
@@ -198,9 +179,10 @@ fn gzipped_capture_matches_workbench() {
 /// check.cjs: a renamed PHD loses its filename identity, so the javacore joins only when the
 /// operator confirms the pair; confirmed, the export is the same.
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn renamed_capture_joins_only_when_confirmed() {
-    let Some((mut inputs, golden)) = capture_inputs() else { return };
-    let Some(renamed) = fixture("browser-test/renamed.phd") else { return };
+    let (mut inputs, golden) = capture_inputs();
+    let renamed = required("browser-test/renamed.phd");
     inputs.heap = renamed;
     inputs.snap = None;
     let out = tempfile::tempdir().unwrap();
@@ -219,21 +201,23 @@ fn renamed_capture_joins_only_when_confirmed() {
     assert!(c.evidence[0].detail.starts_with("Operator confirmed the capture association."));
 }
 
-fn ibm8_inputs(stated: bool) -> Option<RunInputs> {
-    Some(RunInputs {
-        heap: member("browser-test/ibm8", ".phd")?,
+fn ibm8_inputs(stated: bool) -> RunInputs {
+    RunInputs {
+        heap: required("browser-test/ibm8/heapdump.20200804.025944.3576.0002.phd"),
         heap_kind: DumpKind::Phd,
-        javacore: companion(&member("browser-test/ibm8", ".txt")?, 0, stated),
-        snap: companion(&member("browser-test/ibm8", ".trc")?, 0, stated),
-        core: companion(&member("browser-test/ibm8", ".dmp")?, 15, stated),
-    })
+        javacore: companion(&required("browser-test/ibm8/javacore.20200804.025944.3576.0004.txt"), 0, stated),
+        snap: companion(&required("browser-test/ibm8/Snap.20200804.025944.3576.0006.trc"), 0, stated),
+        core: companion(&required("browser-test/ibm8/core.20200804.025942.3576.0001.dmp"), 15, stated),
+    }
 }
 
 /// check.cjs: the capture PHD with the IBM Java 8 companions, even confirmed, joins nothing and
 /// recovers nothing: every card warns.
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn mismatched_companions_only_warn() {
-    let (Some((cap, golden)), Some(ibm)) = (capture_inputs(), ibm8_inputs(true)) else { return };
+    let (cap, golden) = capture_inputs();
+    let ibm = ibm8_inputs(true);
     let inputs = RunInputs { heap: cap.heap, heap_kind: DumpKind::Phd, ..ibm };
     let out = tempfile::tempdir().unwrap();
     let expected = fs::read(&golden).unwrap();
@@ -254,13 +238,13 @@ fn mismatched_companions_only_warn() {
 
 /// The full gate: 321 MB of output compared byte for byte.
 #[test]
-#[ignore]
+#[ignore = "requires the external IBM Java 8 core and 321 MB reference export"]
 fn ibm8_matches_workbench() {
-    let (Some(inputs), Some(golden)) = (ibm8_inputs(false), fixture("browser-test/web-ibm8.hprof")) else { return };
+    let inputs = ibm8_inputs(false);
+    let golden = required("browser-test/web-ibm8.hprof");
     let (c, csv) = check_with_csv(inputs, &golden);
-    if let Some(expected) = fixture("browser-test/ibm-fallback.csv") {
-        assert_eq!(csv.as_deref(), Some(&fs::read(expected).unwrap()[..]), "fallback CSV");
-    }
+    let expected = fs::read(required("browser-test/ibm-fallback.csv")).unwrap();
+    assert_eq!(csv.as_deref(), Some(expected.as_slice()), "fallback CSV");
     for card in &c.evidence {
         eprintln!("{}: {}", card.title, card.detail);
     }
@@ -300,11 +284,9 @@ fn ibm8_matches_workbench() {
 fn constructed_cores_match_workbench() {
     for variant in ["AIX", "zOS", "zOS-RDW", "zOS-VB"] {
         let dir = format!("revision-test/fixtures/{variant}");
-        let (Some(phd), Some(core), Some(golden)) =
-            (member(&dir, ".phd"), member(&dir, ".dmp"), fixture(&format!("{dir}/check.hprof")))
-        else {
-            continue;
-        };
+        let phd = required(&format!("{dir}/heapdump.20200101.120000.123.0001.phd"));
+        let core = required(&format!("{dir}/core.20200101.120000.123.0002.dmp"));
+        let golden = required(&format!("{dir}/check.hprof"));
         let inputs = RunInputs {
             heap: phd,
             heap_kind: DumpKind::Phd,
@@ -324,11 +306,10 @@ fn constructed_cores_match_workbench() {
 /// `revision-test/companions.cjs`: a Snap slot holding XZ data warns with the detected format
 /// and leading bytes, and the conversion goes on.
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn unreadable_snap_warns_with_diagnostic() {
-    let (Some((mut inputs, golden)), Some(wrong)) = (capture_inputs(), fixture("revision-test/fixtures/wrong.trc"))
-    else {
-        return;
-    };
+    let (mut inputs, golden) = capture_inputs();
+    let wrong = required("revision-test/fixtures/wrong.trc");
     inputs.snap = companion(&wrong, 0, false);
     let c = check(inputs, &golden);
     let card = c.evidence.iter().find(|e| e.title == "wrong.trc").unwrap();
@@ -339,10 +320,11 @@ fn unreadable_snap_warns_with_diagnostic() {
 
 /// Every companion of the capture set inside one ZIP or tar.gz, given as the heap dump alone.
 #[test]
+#[ignore = "requires the external workbench capture corpus"]
 fn archived_capture_matches_workbench() {
-    let Some((_, golden)) = capture_inputs() else { return };
+    let (_, golden) = capture_inputs();
     for archive in ["capture.zip", "capture.tar.gz"] {
-        let Some(path) = fixture(&format!("revision-test/fixtures/{archive}")) else { continue };
+        let path = required(&format!("revision-test/fixtures/{archive}"));
         let inputs = RunInputs { heap: path, heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None };
         let c = check(inputs, &golden);
         assert_eq!(c.roots.thread_roots, 24, "{archive}");

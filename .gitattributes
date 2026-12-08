@@ -1,0 +1,5 @@
+# Compare these files as raw bytes on checkouts using core.autocrlf.
+test-support/goldens/**/*.phd binary
+test-support/goldens/**/*.hprof binary
+test-support/goldens/**/*.dmp binary
+test-support/goldens/**/*.trc binary

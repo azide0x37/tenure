@@ -567,14 +567,11 @@ mod tests {
     }
 
     #[test]
-    fn real_fixtures_when_present() {
+    #[ignore = "requires the external workbench capture corpus"]
+    fn probe_workbench_captures() {
         let work = super::fixtures::root();
         let root = work.join("browser-test/capture");
         let phd = root.join("heapdump.20261204.101333.82225.0001.phd");
-        if !phd.exists() {
-            println!("note: work/browser-test/capture is absent; skipped");
-            return;
-        }
         let id = probe(&phd, Arrival::Existing).unwrap().unwrap();
         assert_eq!(id.kind, DumpKind::Phd);
         assert_eq!(id.external.unwrap().pid, 82225);
@@ -592,24 +589,16 @@ mod tests {
         let fixtures = work.join("revision-test/fixtures");
         for (dir, encoding_note) in [("RDW", "RDW"), ("VB", "VB"), ("FB", "FB"), ("UTF16LE", "UTF-16LE"), ("UTF16BE", "UTF-16BE")] {
             let p = fixtures.join(dir).join("javacore.20261204.101333.82225.0002.txt");
-            if !p.exists() {
-                continue;
-            }
             let jc = probe(&p, Arrival::Existing).unwrap().unwrap();
             assert_eq!((jc.kind, jc.pid), (DumpKind::Javacore, Some(82225)), "{encoding_note}");
             assert_eq!(jc.build, id.build, "{encoding_note}");
         }
         for dir in ["RDW", "formatted", "gzip-hidden"] {
             let p = fixtures.join(dir).join("Snap.20261204.101333.82225.0003.trc");
-            if p.exists() {
-                assert_eq!(probe(&p, Arrival::Existing).unwrap().unwrap().kind, DumpKind::Snap, "{dir}");
-            }
+            assert_eq!(probe(&p, Arrival::Existing).unwrap().unwrap().kind, DumpKind::Snap, "{dir}");
         }
         for archive in ["capture.zip", "capture.tar.gz"] {
             let p = fixtures.join(archive);
-            if !p.exists() {
-                continue;
-            }
             let ids = probe_all(&p, Arrival::Existing).unwrap();
             let kinds: Vec<_> = ids.iter().map(|i| i.kind).collect();
             assert_eq!(kinds, [DumpKind::Javacore, DumpKind::Snap, DumpKind::Phd], "{archive}");
@@ -617,16 +606,12 @@ mod tests {
             assert_eq!(ids[1].build, id.build, "{archive}");
         }
         let wrong = fixtures.join("wrong.trc");
-        if wrong.exists() {
-            let err = probe(&wrong, Arrival::Existing).unwrap_err().to_string();
-            assert!(err.contains("XZ") && err.contains("first bytes"), "{err}");
-        }
+        let err = probe(&wrong, Arrival::Existing).unwrap_err().to_string();
+        assert!(err.contains("XZ") && err.contains("first bytes"), "{err}");
         for (dir, width) in [("AIX", Some(8)), ("zOS", None)] {
             let p = fixtures.join(dir).join("core.20200101.120000.123.0002.dmp");
-            if p.exists() {
-                let core = probe(&p, Arrival::Existing).unwrap().unwrap();
-                assert_eq!((core.kind, core.pointer_bytes), (DumpKind::Core, width), "{dir}");
-            }
+            let core = probe(&p, Arrival::Existing).unwrap().unwrap();
+            assert_eq!((core.kind, core.pointer_bytes), (DumpKind::Core, width), "{dir}");
         }
     }
 }

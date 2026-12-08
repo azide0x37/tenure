@@ -1169,7 +1169,7 @@ impl<'o> Opener<'o> {
 
     /// The source at `location`, its display name and its archive's size.
     fn open(&mut self, location: &Location, observer: &mut dyn Observer) -> Result<(Src<'static>, String, u64)> {
-        let input = Input::open(&location.archive)?;
+        let input = Input::open_cancellable(&location.archive, &|| observer.cancelled())?;
         let total = input.len();
         let mut name = input.name().to_string();
         let mut src = Src::Slice { input, check: None };
@@ -1232,7 +1232,7 @@ impl<'o> Opener<'o> {
                 let path = self.dir.join(format!(".{}.{}.spill", sanitize(name), std::process::id()));
                 self.spills.push(path.clone());
                 copy_to(reader, &path, name, None, &self.meter, 0, &self.budget, observer)?;
-                Input::open(&path)
+                Input::open_cancellable(&path, &|| observer.cancelled())
             }
         }
     }

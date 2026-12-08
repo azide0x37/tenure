@@ -647,3 +647,26 @@ fn large_ibm8_capture() {
         instances.len()
     );
 }
+
+/// Both intake routes use the same pipeline. Replace the producer file after
+/// the shallow pass, then finish retained analysis on the captured version.
+#[test]
+fn snapshot_survives_a_producer_rewrite() {
+    use tenure_core::Arrival;
+    for arrival in [Arrival::Existing, Arrival::Arrived { batch: 1, at: 0 }] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.hprof");
+        std::fs::copy(fixture("web-legacy.hprof"), &path).unwrap();
+        let identity = tenure_capture::probe::probe(&path, arrival).unwrap().unwrap();
+        assert_eq!(identity.kind, DumpKind::Hprof);
+        let source = path.clone();
+        let harness = start(None, DEFAULT_CACHE_CAP_BYTES, move |_, event| {
+            if matches!(event, EngineEvent::Partial { report, .. } if !report.histogram.is_empty()) {
+                std::fs::write(&source, b"new transfer").unwrap();
+            }
+        });
+        let report = finished(&harness.run(&path, 1));
+        assert!(report.retained_ready && !report.histogram.is_empty());
+        assert_eq!(std::fs::read(path).unwrap(), b"new transfer");
+    }
+}

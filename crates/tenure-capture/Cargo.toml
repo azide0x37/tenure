@@ -16,8 +16,9 @@ flate2 = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 
-[dev-dependencies]
 tempfile = { workspace = true }
+
+[dev-dependencies]
 # Reads the expected values the workbench produced (tests/companions_expected.cjs).
 serde_json = "1"
 

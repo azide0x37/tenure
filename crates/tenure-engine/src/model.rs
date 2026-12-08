@@ -42,4 +42,8 @@ pub trait HeapModel: Send + Sync {
     /// Copy totals, histogram, suspects, waste and storage facts into the report.
     fn fill(&self, report: &mut RunReport);
     fn answer(&self, query: &Query) -> Answer;
+    fn answer_cancellable(&self, query: &Query, cancel: &std::sync::atomic::AtomicBool) -> Answer {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) { return Answer::Error("Query cancelled".into()); }
+        self.answer(query)
+    }
 }

@@ -650,9 +650,9 @@ impl IndexedModel {
         Answer::Objects(self.rows(&found))
     }
 
-    fn heapql(&self, text: &str, page: u64, page_size: u64) -> Answer {
+    fn heapql(&self, text: &str, page: u64, page_size: u64, cancel: &AtomicBool) -> Answer {
         // Tenure pages count from 0; the analyzer's from 1.
-        match self.state.execute_query_paged(text, page.saturating_add(1), page_size) {
+        match hprof_analyzer::heapql::HeapQlEngine::new(&self.state).execute_query_paged_cancellable(text, page.saturating_add(1), page_size, Some(cancel)) {
             Ok(result) => Answer::Table(QueryTable {
                 columns: result.columns,
                 total_rows: result.total_rows.unwrap_or(result.total_matched),
@@ -713,14 +713,18 @@ impl HeapModel for IndexedModel {
     }
 
     fn answer(&self, query: &Query) -> Answer {
+        self.answer_cancellable(query, &AtomicBool::new(false))
+    }
+
+    fn answer_cancellable(&self, query: &Query, cancel: &AtomicBool) -> Answer {
         // A malformed index or an analyzer bug must cost one answer, not the query thread.
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.answer_inner(query)))
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.answer_inner(query, cancel)))
             .unwrap_or_else(|_| Answer::Error("Tenure hit an internal error while answering that question.".into()))
     }
 }
 
 impl IndexedModel {
-    fn answer_inner(&self, query: &Query) -> Answer {
+    fn answer_inner(&self, query: &Query, cancel: &AtomicBool) -> Answer {
         let state = &self.state;
         #[allow(unreachable_patterns)]
         match query {
@@ -767,7 +771,7 @@ impl IndexedModel {
             }
             Query::Inspect { object } => self.inspect(*object),
             Query::Instances { class_name, limit } => self.instances(class_name, *limit),
-            Query::HeapQl { text, page, page_size } => self.heapql(text, *page, *page_size),
+            Query::HeapQl { text, page, page_size } => self.heapql(text, *page, *page_size, cancel),
             _ => Answer::Error("This version of the engine cannot answer that question.".into()),
         }
     }

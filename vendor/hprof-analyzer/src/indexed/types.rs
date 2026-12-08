@@ -11,6 +11,9 @@ use crate::heapql::{HeapQlError, QueryResult};
 use crate::waste::WasteAnalysis;
 use crate::{ClassHistogramEntry, FieldInfo, HeapSummary, LeakSuspect, ObjectReport};
 
+/// One candidate per visited node so the executor can interrupt sparse scans.
+pub type HeapRows<'a> = Box<dyn Iterator<Item = Option<Vec<serde_json::Value>>> + 'a>;
+
 /// Read-only query interface over a fully-analysed heap dump.
 ///
 /// Every method takes `&self` — the analysis state is immutable once built.
@@ -65,15 +68,19 @@ pub trait HeapAnalysis: Send + Sync {
 
     // ----- HeapQL table-scan methods -----
 
+    /// Upper bound for records visited by a legacy graph command before the
+    /// backend hands control back to the executor.
+    fn graph_command_work(&self, cmd: &crate::heapql::SpecialCommand) -> usize;
+
     /// Scans the instances table, returning rows as JSON arrays.
     /// Each row: [object_id, node_type, class_name, shallow_size, retained_size].
     /// Filters out SuperRoot, Root, Class nodes and zero-retained objects.
-    fn scan_instances_table(&self) -> Vec<Vec<serde_json::Value>>;
+    fn instance_rows(&self) -> HeapRows<'_>;
 
     /// Scans children of a node in the dominator tree.
     /// If `parent_id` is `None`, starts from the super root.
     /// Returns rows as JSON arrays: [object_id, node_type, class_name, shallow_size, retained_size].
-    fn scan_dominator_children(&self, parent_id: Option<u64>) -> Result<Vec<Vec<serde_json::Value>>, HeapQlError>;
+    fn dominator_rows(&self, parent_id: Option<u64>) -> Result<HeapRows<'_>, HeapQlError>;
 
     /// Finds the shortest path from a GC root to the given object.
     fn gc_root_path(&self, object_id: u64, max_depth: usize) -> Option<Vec<ObjectReport>>;
@@ -147,27 +154,29 @@ impl HeapAnalysis for crate::AnalysisState {
         crate::heapql::HeapQlEngine::new(self).execute_query_paged(query_str, page, page_size)
     }
 
-    fn scan_instances_table(&self) -> Vec<Vec<serde_json::Value>> {
-        let mut rows = Vec::new();
-        for (i, (obj_id, node_type, class_name)) in self.node_data_map.iter().enumerate() {
+    fn graph_command_work(&self, _: &crate::heapql::SpecialCommand) -> usize {
+        self.node_data_map.len().saturating_add(self.forward_edges.len())
+    }
+
+    fn instance_rows(&self) -> crate::indexed::types::HeapRows<'_> {
+        Box::new(self.node_data_map.iter().enumerate().map(move |(i, (obj_id, node_type, class_name))| {
             if *node_type == "SuperRoot" || *node_type == "Root" || *node_type == "Class" {
-                continue;
+                return None;
             }
             let retained = self.retained_sizes.get(i).copied().unwrap_or(0);
-            if retained == 0 { continue; }
+            if retained == 0 { return None; }
             let shallow = self.shallow_sizes.get(i).copied().unwrap_or(0);
-            rows.push(vec![
+            Some(vec![
                 serde_json::json!(*obj_id),
                 serde_json::json!(*node_type),
                 serde_json::json!(class_name.as_ref()),
                 serde_json::json!(shallow),
                 serde_json::json!(retained),
-            ]);
-        }
-        rows
+            ])
+        }))
     }
 
-    fn scan_dominator_children(&self, parent_id: Option<u64>) -> Result<Vec<Vec<serde_json::Value>>, HeapQlError> {
+    fn dominator_rows(&self, parent_id: Option<u64>) -> Result<crate::indexed::types::HeapRows<'_>, HeapQlError> {
         let parent_idx = match parent_id {
             Some(id) => {
                 *self.id_to_node.get(&id)
@@ -176,31 +185,28 @@ impl HeapAnalysis for crate::AnalysisState {
             None => self.super_root,
         };
 
-        let mut rows = Vec::new();
-        if let Some(children) = self.children_map.get(&parent_idx) {
-            for &child_idx in children {
-                let i = child_idx.index();
-                let (obj_id, node_type, class_name) = if i < self.node_data_map.len() {
-                    let (id, nt, ref cn) = self.node_data_map[i];
-                    (id, nt, cn.clone())
-                } else {
-                    continue;
-                };
+        let children = self.children_map.get(&parent_idx).into_iter().flatten();
+        Ok(Box::new(children.map(move |&child_idx| {
+            let i = child_idx.index();
+            let (obj_id, node_type, class_name) = if i < self.node_data_map.len() {
+                let (id, nt, ref cn) = self.node_data_map[i];
+                (id, nt, cn.clone())
+            } else {
+                return None;
+            };
 
-                if node_type == "Class" { continue; }
-                let retained = self.retained_sizes.get(i).copied().unwrap_or(0);
-                if retained == 0 { continue; }
-                let shallow = self.shallow_sizes.get(i).copied().unwrap_or(0);
-                rows.push(vec![
-                    serde_json::json!(obj_id),
-                    serde_json::json!(node_type),
-                    serde_json::json!(class_name.as_ref()),
-                    serde_json::json!(shallow),
-                    serde_json::json!(retained),
-                ]);
-            }
-        }
-        Ok(rows)
+            if node_type == "Class" { return None; }
+            let retained = self.retained_sizes.get(i).copied().unwrap_or(0);
+            if retained == 0 { return None; }
+            let shallow = self.shallow_sizes.get(i).copied().unwrap_or(0);
+            Some(vec![
+                serde_json::json!(obj_id),
+                serde_json::json!(node_type),
+                serde_json::json!(class_name.as_ref()),
+                serde_json::json!(shallow),
+                serde_json::json!(retained),
+            ])
+        })))
     }
 
     fn gc_root_path(&self, object_id: u64, max_depth: usize) -> Option<Vec<ObjectReport>> {

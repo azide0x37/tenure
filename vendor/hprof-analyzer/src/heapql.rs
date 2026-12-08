@@ -6,7 +6,9 @@
 use crate::indexed::types::HeapAnalysis;
 use crate::{AnalysisState, ObjectReport};
 use serde::Serialize;
-use std::time::Instant;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use thiserror::Error;
 
 // ============================================================================
@@ -1009,62 +1011,114 @@ impl<'a> HeapQlEngine<'a> {
         Self { state }
     }
 
-    /// Executes a HeapQL query string.
-    pub fn execute_query(&self, query_str: &str) -> Result<QueryResult, HeapQlError> {
-        let start = Instant::now();
+    pub fn execute_query(&self, text: &str) -> Result<QueryResult, HeapQlError> {
+        Execution::new(self.state, None).run(text, None)
+    }
 
-        let mut tokenizer = Tokenizer::new(query_str);
-        let tokens = tokenizer.tokenize()?;
+    pub fn execute_query_paged(&self, text: &str, page: u64, size: u64) -> Result<QueryResult, HeapQlError> {
+        self.execute_query_paged_cancellable(text, page, size, None)
+    }
 
-        let mut parser = Parser::new(tokens);
-        let statement = parser.parse()?;
+    pub fn execute_query_paged_cancellable(&self, text: &str, page: u64, size: u64, cancel: Option<&AtomicBool>) -> Result<QueryResult, HeapQlError> {
+        let size = if size == 0 { 500 } else { size };
+        if size > 5000 { return Err(HeapQlError::Execution("A page can contain at most 5000 rows".into())); }
+        Execution::new(self.state, cancel).run(text, Some((page.max(1), size)))
+    }
+}
 
-        let result = match statement {
-            Statement::Select(select) => self.execute_select(select, start)?,
-            Statement::Special(cmd) => self.execute_special(cmd, start)?,
+struct Execution<'a> {
+    state: &'a dyn HeapAnalysis,
+    cancel: Option<&'a AtomicBool>,
+    started: Instant,
+    work: Cell<u64>,
+    bytes: Cell<usize>,
+    row_budget: usize,
+}
+
+impl<'a> Execution<'a> {
+    fn new(state: &'a dyn HeapAnalysis, cancel: Option<&'a AtomicBool>) -> Self {
+        Self { state, cancel, started: Instant::now(), work: Cell::new(0), bytes: Cell::new(0), row_budget: 16 << 20 }
+    }
+
+    fn tick(&self) -> Result<(), HeapQlError> {
+        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) { return Err(HeapQlError::Execution("Query cancelled".into())); }
+        let work = self.work.get() + 1;
+        self.work.set(work);
+        if work > 8_000_000 || (work % 256 == 1 && self.started.elapsed() > Duration::from_secs(5)) {
+            return Err(HeapQlError::Execution("Query exceeded its scan or time budget. Narrow the query.".into()));
+        }
+        Ok(())
+    }
+
+    fn retain<'r>(&self, cells: impl IntoIterator<Item = &'r serde_json::Value>) -> Result<(), HeapQlError> {
+        let size = std::mem::size_of::<Row>() + cells.into_iter().map(|v| std::mem::size_of_val(v) + v.as_str().map_or(0, str::len)).sum::<usize>();
+        let bytes = self.bytes.get().saturating_add(size);
+        if bytes > self.row_budget {
+            return Err(HeapQlError::Execution("Query exceeded its 16 MiB intermediate row budget. Narrow the query.".into()));
+        }
+        self.bytes.set(bytes);
+        Ok(())
+    }
+
+    fn project(&self, rows: Vec<Row>, indices: &[usize]) -> Result<Vec<Row>, HeapQlError> {
+        rows.into_iter().map(|row| {
+            self.tick()?;
+            self.retain(indices.iter().map(|&i| &row[i]))?;
+            Ok(indices.iter().map(|&i| row[i].clone()).collect())
+        }).collect()
+    }
+
+    fn run(&self, text: &str, page: Option<(u64, u64)>) -> Result<QueryResult, HeapQlError> {
+        self.tick()?;
+        if text.len() > 8192 { return Err(HeapQlError::Parse("Query text exceeds 8192 bytes".into())); }
+        let tokens = Tokenizer::new(text).tokenize()?;
+        if tokens.len() > 512 { return Err(HeapQlError::Parse("Query exceeds 512 tokens".into())); }
+        let mut result = match Parser::new(tokens).parse()? {
+            Statement::Select(stmt) => self.execute_select(stmt, self.started, page)?,
+            Statement::Special(cmd) => self.execute_special(cmd, self.started)?,
         };
-
+        if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) { return Err(HeapQlError::Execution("Query cancelled".into())); }
+        if self.started.elapsed() > Duration::from_secs(5) { return Err(HeapQlError::Execution("Query exceeded its time budget. Narrow the query.".into())); }
+        if let Some((number, size)) = page {
+            let streamed = result.total_rows.is_some();
+            let total = result.total_rows.unwrap_or(result.rows.len() as u64);
+            if !streamed {
+                let offset = (number - 1).saturating_mul(size).min(total) as usize;
+                result.rows = result.rows.into_iter().skip(offset).take(size as usize).collect();
+            }
+            result.page = Some(number);
+            result.total_rows = Some(total);
+            result.total_pages = Some(total.div_ceil(size).max(1));
+        }
         Ok(result)
     }
 
-    /// Scan all rows from a table, returning (columns, rows).
-    fn scan_table(&self, table: &TableName) -> (Vec<String>, Vec<Row>) {
-        let cols: Vec<String> = table_columns(table).iter().map(|s| s.to_string()).collect();
+    fn rows(&self, table: &TableName, parent: Option<u64>) -> Result<crate::indexed::types::HeapRows<'_>, HeapQlError> {
+        Ok(match table {
+            TableName::Instances => self.state.instance_rows(),
+            TableName::DominatorTree => self.state.dominator_rows(parent)?,
+            TableName::ClassHistogram => Box::new(self.state.get_class_histogram().iter().map(|e| Some(vec![
+                serde_json::json!(&e.class_name), e.instance_count.into(), e.shallow_size.into(), e.retained_size.into(),
+            ]))),
+            TableName::LeakSuspects => Box::new(self.state.get_leak_suspects().iter().map(|s| Some(vec![
+                serde_json::json!(&s.class_name), s.object_id.into(), s.retained_size.into(), s.retained_percentage.into(), serde_json::json!(&s.description),
+            ]))),
+        })
+    }
+
+    fn scan_table(&self, table: &TableName) -> Result<(Vec<String>, Vec<Row>), HeapQlError> {
+        let columns = table_columns(table).into_iter().map(str::to_string).collect();
+        // Preserve the join table's existing all-instances interpretation.
+        let source = if *table == TableName::DominatorTree { &TableName::Instances } else { table };
         let mut rows = Vec::new();
-        match table {
-            TableName::Instances => {
-                rows = self.state.scan_instances_table();
-            }
-            TableName::ClassHistogram => {
-                for entry in self.state.get_class_histogram() {
-                    rows.push(vec![
-                        serde_json::json!(&entry.class_name),
-                        serde_json::json!(entry.instance_count),
-                        serde_json::json!(entry.shallow_size),
-                        serde_json::json!(entry.retained_size),
-                    ]);
-                }
-            }
-            TableName::DominatorTree => {
-                // Full scan: get children from super root recursively
-                // For the generic engine, we use scan_instances_table as a fallback
-                // since full recursive scan is not directly available via trait.
-                // JOIN queries on dominator_tree will use this path.
-                rows = self.state.scan_instances_table();
-            }
-            TableName::LeakSuspects => {
-                for suspect in self.state.get_leak_suspects() {
-                    rows.push(vec![
-                        serde_json::json!(&suspect.class_name),
-                        serde_json::json!(suspect.object_id),
-                        serde_json::json!(suspect.retained_size),
-                        serde_json::json!(suspect.retained_percentage),
-                        serde_json::json!(&suspect.description),
-                    ]);
-                }
+        for candidate in self.rows(source, None)? {
+            self.tick()?;
+            if let Some(row) = candidate {
+                self.retain(&row)?;
+                rows.push(row);
             }
         }
-        (cols, rows)
+        Ok((columns, rows))
     }
 
     /// Execute a JOIN query using hash join.
@@ -1075,8 +1129,8 @@ impl<'a> HeapQlEngine<'a> {
         let left_alias = stmt.table_alias.as_deref().unwrap_or(&left_table_str);
         let right_alias = join.right.alias.as_deref().unwrap_or(&right_table_str);
 
-        let (left_cols, left_rows) = self.scan_table(&stmt.table);
-        let (right_cols, right_rows) = self.scan_table(&join.right.table);
+        let (left_cols, left_rows) = self.scan_table(&stmt.table)?;
+        let (right_cols, right_rows) = self.scan_table(&join.right.table)?;
 
         // Resolve join column names (strip alias prefix if present)
         let on_left = strip_alias_prefix(&join.on_left_col, left_alias, right_alias);
@@ -1102,6 +1156,7 @@ impl<'a> HeapQlEngine<'a> {
         // Build hash map from right table: key -> Vec<Row>
         let mut right_map: std::collections::HashMap<String, Vec<&Row>> = std::collections::HashMap::new();
         for row in &right_rows {
+            self.tick()?;
             let key = json_value_to_join_key(&row[right_key_idx]);
             right_map.entry(key).or_default().push(row);
         }
@@ -1110,11 +1165,14 @@ impl<'a> HeapQlEngine<'a> {
         let mut combined_rows: Vec<Row> = Vec::new();
 
         for left_row in &left_rows {
+            self.tick()?;
             let key = json_value_to_join_key(&left_row[left_key_idx]);
             if let Some(matches) = right_map.get(&key) {
                 for right_row in matches {
+                    self.tick()?;
                     let mut combined = left_row.clone();
                     combined.extend(right_row.iter().cloned());
+                    self.retain(&combined)?;
                     combined_rows.push(combined);
                 }
             } else if join.kind == JoinKind::Left {
@@ -1123,6 +1181,7 @@ impl<'a> HeapQlEngine<'a> {
                 for _ in &right_cols {
                     combined.push(serde_json::Value::Null);
                 }
+                self.retain(&combined)?;
                 combined_rows.push(combined);
             }
         }
@@ -1160,9 +1219,7 @@ impl<'a> HeapQlEngine<'a> {
                 })
                 .collect();
             let proj_cols: Vec<String> = indices.iter().map(|&i| combined_cols[i].clone()).collect();
-            let proj_rows: Vec<Row> = combined_rows.into_iter()
-                .map(|row| indices.iter().map(|&i| row[i].clone()).collect())
-                .collect();
+            let proj_rows = self.project(combined_rows, &indices)?;
             (proj_cols, proj_rows)
         };
 
@@ -1187,7 +1244,7 @@ impl<'a> HeapQlEngine<'a> {
             WhereClause::Condition(cond) => {
                 let resolved_value = match &cond.value {
                     Value::Subquery(inner) => {
-                        let inner_result = self.execute_select(*inner.clone(), Instant::now())?;
+                        let inner_result = self.execute_select(*inner.clone(), self.started, None)?;
                         if cond.op == CompOp::In {
                             // Collect first column values into a set
                             let set: Vec<serde_json::Value> = inner_result.rows.iter()
@@ -1235,7 +1292,7 @@ impl<'a> HeapQlEngine<'a> {
         }
     }
 
-    fn execute_select(&self, mut stmt: SelectStatement, start: Instant) -> Result<QueryResult, HeapQlError> {
+    fn execute_select(&self, mut stmt: SelectStatement, start: Instant, page: Option<(u64, u64)>) -> Result<QueryResult, HeapQlError> {
         // Delegate to JOIN executor if a join is present
         if stmt.join.is_some() {
             return self.execute_join(stmt, start);
@@ -1299,101 +1356,24 @@ impl<'a> HeapQlEngine<'a> {
         let mut total_matched: u64 = 0;
         let mut rows: Vec<Row> = Vec::new();
 
-        // Scan table
-        match stmt.table {
-            TableName::Instances => {
-                for row in self.state.scan_instances_table() {
-                    total_scanned += 1;
-
-                    if let Some(ref wc) = stmt.where_clause {
-                        if !eval_where(&row, &all_columns, wc) {
-                            continue;
-                        }
-                    }
-
-                    total_matched += 1;
-                    rows.push(row);
-
-                    // Streaming LIMIT: stop early if no ORDER BY
-                    if !has_order && total_matched >= limit {
-                        break;
-                    }
-                }
+        let stream = !has_order && !has_aggregates;
+        let window = page.filter(|_| stream).map(|(p, n)| {
+            let start = (p - 1).saturating_mul(n);
+            start..start.saturating_add(n)
+        });
+        let parent = extract_object_id_from_where(&stmt.where_clause);
+        let filter = if stmt.table == TableName::DominatorTree { strip_object_id_from_where(&stmt.where_clause) } else { stmt.where_clause.clone() };
+        for candidate in self.rows(&stmt.table, parent)? {
+            if stream && total_matched >= limit { break; }
+            self.tick()?;
+            let Some(row) = candidate else { continue };
+            total_scanned += 1;
+            if filter.as_ref().is_some_and(|wc| !eval_where(&row, &all_columns, wc)) { continue; }
+            if window.as_ref().is_none_or(|w| w.contains(&total_matched)) {
+                self.retain(&row)?;
+                rows.push(row);
             }
-            TableName::ClassHistogram => {
-                for entry in self.state.get_class_histogram() {
-                    total_scanned += 1;
-                    let row: Row = vec![
-                        serde_json::json!(&entry.class_name),
-                        serde_json::json!(entry.instance_count),
-                        serde_json::json!(entry.shallow_size),
-                        serde_json::json!(entry.retained_size),
-                    ];
-
-                    if let Some(ref wc) = stmt.where_clause {
-                        if !eval_where(&row, &all_columns, wc) {
-                            continue;
-                        }
-                    }
-
-                    total_matched += 1;
-                    rows.push(row);
-
-                    if !has_order && total_matched >= limit {
-                        break;
-                    }
-                }
-            }
-            TableName::DominatorTree => {
-                // Determine which node's children to return
-                let parent_id = extract_object_id_from_where(&stmt.where_clause);
-                // Strip object_id = X from WHERE since it selects the parent, not filters children
-                let child_where = strip_object_id_from_where(&stmt.where_clause);
-
-                let child_rows = self.state.scan_dominator_children(parent_id)?;
-                for row in child_rows {
-                    total_scanned += 1;
-
-                    // Apply remaining WHERE conditions (object_id = X already consumed)
-                    if let Some(ref wc) = child_where {
-                        if !eval_where(&row, &all_columns, wc) {
-                            continue;
-                        }
-                    }
-
-                    total_matched += 1;
-                    rows.push(row);
-
-                    if !has_order && total_matched >= limit {
-                        break;
-                    }
-                }
-            }
-            TableName::LeakSuspects => {
-                for suspect in self.state.get_leak_suspects() {
-                    total_scanned += 1;
-                    let row: Row = vec![
-                        serde_json::json!(&suspect.class_name),
-                        serde_json::json!(suspect.object_id),
-                        serde_json::json!(suspect.retained_size),
-                        serde_json::json!(suspect.retained_percentage),
-                        serde_json::json!(&suspect.description),
-                    ];
-
-                    if let Some(ref wc) = stmt.where_clause {
-                        if !eval_where(&row, &all_columns, wc) {
-                            continue;
-                        }
-                    }
-
-                    total_matched += 1;
-                    rows.push(row);
-
-                    if !has_order && total_matched >= limit {
-                        break;
-                    }
-                }
-            }
+            total_matched += 1;
         }
 
         // AGGREGATION
@@ -1407,6 +1387,8 @@ impl<'a> HeapQlEngine<'a> {
                 let mut groups: std::collections::HashMap<String, Vec<Row>> = std::collections::HashMap::new();
                 let mut group_order: Vec<String> = Vec::new();
                 for row in &rows {
+                    self.tick()?;
+                    self.retain(row)?;
                     let key = match &row[gb_idx] {
                         serde_json::Value::String(s) => s.clone(),
                         v => v.to_string(),
@@ -1422,6 +1404,7 @@ impl<'a> HeapQlEngine<'a> {
 
                 let mut agg_rows: Vec<Row> = Vec::new();
                 for key in &group_order {
+                    self.tick()?;
                     let group_rows = &groups[key];
                     let mut row_vals: Vec<serde_json::Value> = Vec::new();
                     for sc in &stmt.select_columns {
@@ -1538,9 +1521,7 @@ impl<'a> HeapQlEngine<'a> {
                 .collect();
             // Use display names (which include AS aliases) for result columns
             let proj_cols: Vec<String> = stmt.columns.clone();
-            let proj_rows: Vec<Row> = rows.into_iter()
-                .map(|row| indices.iter().map(|&i| row[i].clone()).collect())
-                .collect();
+            let proj_rows = self.project(rows, &indices)?;
             (proj_cols, proj_rows)
         };
 
@@ -1552,31 +1533,14 @@ impl<'a> HeapQlEngine<'a> {
             execution_time_ms: start.elapsed().as_secs_f64() * 1000.0,
             page: None,
             total_pages: None,
-            total_rows: None,
+            total_rows: window.map(|_| total_matched),
         })
     }
 
-    /// Execute a query with server-side pagination.
-    pub fn execute_query_paged(&self, query_str: &str, page: u64, page_size: u64) -> Result<QueryResult, HeapQlError> {
-        let page = if page == 0 { 1 } else { page };
-        let page_size = if page_size == 0 { 500 } else { page_size };
-        let mut result = HeapQlEngine::execute_query(self, query_str)?;
-        let total = result.rows.len() as u64;
-        let total_pages = if total == 0 { 1 } else { (total + page_size - 1) / page_size };
-        let start_idx = ((page - 1) * page_size) as usize;
-        let end_idx = (start_idx + page_size as usize).min(result.rows.len());
-        result.rows = if start_idx < result.rows.len() {
-            result.rows[start_idx..end_idx].to_vec()
-        } else {
-            vec![]
-        };
-        result.page = Some(page);
-        result.total_pages = Some(total_pages);
-        result.total_rows = Some(total);
-        Ok(result)
-    }
-
     fn execute_special(&self, cmd: SpecialCommand, start: Instant) -> Result<QueryResult, HeapQlError> {
+        if self.state.graph_command_work(&cmd) > 32_768 {
+            return Err(HeapQlError::Execution("Graph command exceeds the 32768-record interactive budget. Use a filtered SELECT.".into()));
+        }
         match cmd {
             SpecialCommand::Path(id) => {
                 let path = self.state.gc_root_path(id, 100)
@@ -1796,6 +1760,35 @@ mod tests {
     use petgraph::graph::NodeIndex;
     use std::collections::HashMap;
     use std::sync::{Arc, OnceLock};
+
+    #[test]
+    fn short_pages_materialize_only_the_requested_rows() {
+        let mut state = build_test_state();
+        state.node_data_map.resize(40_000, (999, "Instance", Arc::from("Example")));
+        state.retained_sizes.resize(40_000, 1);
+        let run = Execution::new(&state, None);
+        let page = run.run("SELECT * FROM instances LIMIT 10", Some((2, 4))).unwrap();
+        assert_eq!((page.rows.len(), page.total_pages, page.total_rows, page.total_scanned), (4, Some(3), Some(10), 10));
+        assert!(run.bytes.get() < 4096 && run.work.get() < 20);
+        let count = Execution::new(&state, None);
+        let page = count.run("SELECT object_id FROM instances", Some((2, 4))).unwrap();
+        assert_eq!((page.rows.len(), page.total_rows), (4, Some(39_998)));
+        assert!(count.bytes.get() < 4096);
+    }
+
+    #[test]
+    fn join_refusal_and_cancellation_leave_the_next_query_usable() {
+        let state = build_test_state();
+        let mut run = Execution::new(&state, None);
+        run.row_budget = 2048;
+        let err = run.run("SELECT * FROM instances i JOIN instances j ON node_type = node_type", Some((1, 2))).unwrap_err();
+        assert!(err.to_string().contains("row budget"));
+        let flag = AtomicBool::new(true);
+        let engine = HeapQlEngine::new(&state);
+        let err = engine.execute_query_paged_cancellable("SELECT * FROM instances", 1, 10, Some(&flag)).unwrap_err();
+        assert!(err.to_string().contains("cancelled"));
+        assert_eq!(engine.execute_query_paged("SELECT * FROM instances", 1, 1).unwrap().rows.len(), 1);
+    }
 
     /// Build a synthetic AnalysisState for testing (no .hprof needed).
     fn build_test_state() -> AnalysisState {

@@ -771,33 +771,41 @@ impl HeapAnalysis for IndexedAnalysisState {
         crate::heapql::HeapQlEngine::new(self).execute_query_paged(query_str, page, page_size)
     }
 
-    fn scan_instances_table(&self) -> Vec<Vec<serde_json::Value>> {
-        let mut rows = Vec::new();
-        for i in 0..self.node_store.len() {
+    fn graph_command_work(&self, cmd: &crate::heapql::SpecialCommand) -> usize {
+        use crate::heapql::SpecialCommand::*;
+        match *cmd {
+            Info(_) => 1,
+            Children(id) => self.node_store.index_of(id).map_or(0, |i| self.dominator.dominator_children[i as usize].len()),
+            Refs(id) => self.node_store.index_of(id).map_or(0, |i| self.edge_store.reverse_neighbors(i).len()),
+            Path(_) => self.node_store.len().saturating_add(self.edge_store.edge_count()),
+        }
+    }
+
+    fn instance_rows(&self) -> crate::indexed::types::HeapRows<'_> {
+        Box::new((0..self.node_store.len()).map(move |i| {
             let node = self.node_store.get_by_index(i as u32);
             match node.node_type {
                 NodeType::Instance | NodeType::ObjectArray | NodeType::PrimitiveArray => {}
-                _ => continue,
+                _ => return None,
             }
             let retained = self.dominator.retained_sizes[i];
-            if retained == 0 { continue; }
+            if retained == 0 { return None; }
             let node_type_str = match node.node_type {
                 NodeType::Instance => "Instance",
                 NodeType::ObjectArray | NodeType::PrimitiveArray => "Array",
                 _ => unreachable!(),
             };
-            rows.push(vec![
+            Some(vec![
                 serde_json::json!(node.id),
                 serde_json::json!(node_type_str),
                 serde_json::json!(node.class_name.as_ref()),
                 serde_json::json!(node.shallow_size as u64),
                 serde_json::json!(retained),
-            ]);
-        }
-        rows
+            ])
+        }))
     }
 
-    fn scan_dominator_children(&self, parent_id: Option<u64>) -> Result<Vec<Vec<serde_json::Value>>, HeapQlError> {
+    fn dominator_rows(&self, parent_id: Option<u64>) -> Result<crate::indexed::types::HeapRows<'_>, HeapQlError> {
         let parent_idx = match parent_id {
             Some(id) => {
                 self.node_store.index_of(id)
@@ -807,12 +815,11 @@ impl HeapAnalysis for IndexedAnalysisState {
         };
 
         let children = &self.dominator.dominator_children[parent_idx as usize];
-        let mut rows = Vec::new();
-        for &child_idx in children {
+        Ok(Box::new(children.iter().map(move |&child_idx| {
             let node = self.node_store.get_by_index(child_idx);
-            if matches!(node.node_type, NodeType::Class) { continue; }
+            if matches!(node.node_type, NodeType::Class) { return None; }
             let retained = self.dominator.retained_sizes[child_idx as usize];
-            if retained == 0 { continue; }
+            if retained == 0 { return None; }
             let node_type_str = match node.node_type {
                 NodeType::SuperRoot => "SuperRoot",
                 NodeType::GcRoot => "Root",
@@ -820,15 +827,14 @@ impl HeapAnalysis for IndexedAnalysisState {
                 NodeType::Instance => "Instance",
                 NodeType::ObjectArray | NodeType::PrimitiveArray => "Array",
             };
-            rows.push(vec![
+            Some(vec![
                 serde_json::json!(node.id),
                 serde_json::json!(node_type_str),
                 serde_json::json!(node.class_name.as_ref()),
                 serde_json::json!(node.shallow_size as u64),
                 serde_json::json!(retained),
-            ]);
-        }
-        Ok(rows)
+            ])
+        })))
     }
 
     fn gc_root_path(&self, object_id: u64, max_depth: usize) -> Option<Vec<ObjectReport>> {
@@ -1228,35 +1234,35 @@ impl HeapAnalysis for Phase1AnalysisState {
         crate::heapql::HeapQlEngine::new(self).execute_query_paged(query_str, page, page_size)
     }
 
-    fn scan_instances_table(&self) -> Vec<Vec<serde_json::Value>> {
-        let mut rows = Vec::new();
-        for i in 0..self.node_store.len() {
+    fn graph_command_work(&self, _: &crate::heapql::SpecialCommand) -> usize { 0 }
+
+    fn instance_rows(&self) -> crate::indexed::types::HeapRows<'_> {
+        Box::new((0..self.node_store.len()).map(move |i| {
             let node = self.node_store.get_by_index(i as u32);
             match node.node_type {
                 NodeType::Instance | NodeType::ObjectArray | NodeType::PrimitiveArray => {}
-                _ => continue,
+                _ => return None,
             }
             let shallow = node.shallow_size as u64;
-            if shallow == 0 { continue; }
+            if shallow == 0 { return None; }
             let node_type_str = match node.node_type {
                 NodeType::Instance => "Instance",
                 NodeType::ObjectArray | NodeType::PrimitiveArray => "Array",
                 _ => unreachable!(),
             };
-            rows.push(vec![
+            Some(vec![
                 serde_json::json!(node.id),
                 serde_json::json!(node_type_str),
                 serde_json::json!(node.class_name.as_ref()),
                 serde_json::json!(shallow),
                 serde_json::json!(0u64), // retained_size not available in Phase 1
-            ]);
-        }
-        rows
+            ])
+        }))
     }
 
-    fn scan_dominator_children(&self, _parent_id: Option<u64>) -> Result<Vec<Vec<serde_json::Value>>, HeapQlError> {
+    fn dominator_rows(&self, _parent_id: Option<u64>) -> Result<crate::indexed::types::HeapRows<'_>, HeapQlError> {
         // No dominator tree in Phase 1
-        Ok(Vec::new())
+        Ok(Box::new(std::iter::empty()))
     }
 
     fn gc_root_path(&self, _object_id: u64, _max_depth: usize) -> Option<Vec<ObjectReport>> {
@@ -1357,6 +1363,28 @@ mod tests {
             },
             waste_raw: WasteRawData::new().into(),
         }
+    }
+
+    #[test]
+    fn limited_page_on_a_large_index_scans_only_the_requested_instances() {
+        let mut parsed = build_test_parse_result();
+        let mut nodes = NodeStore::new();
+        let mut edges = EdgeBuilder::with_capacity(40_000);
+        nodes.add_node(0, 0, 0, NodeType::SuperRoot, Arc::from("SuperRoot"));
+        let class: Arc<str> = Arc::from("example.Item");
+        for i in 1..=40_000u32 {
+            nodes.add_node(u64::from(i), 0, 16, NodeType::Instance, class.clone());
+            edges.add_edge(0, i, 0);
+        }
+        parsed.node_store = nodes;
+        parsed.edge_store = edges.build(40_001);
+        parsed.gc_root_ids = vec![1];
+        parsed.summary.total_instances = 40_000;
+        let state = IndexedAnalysisState::from_parse_result(parsed).unwrap();
+        let result = state.execute_query_paged("SELECT object_id FROM instances LIMIT 10", 2, 6).unwrap();
+        assert_eq!((result.total_rows, result.total_pages, result.total_scanned), (Some(10), Some(2), 10));
+        assert_eq!(result.rows[0][0], 7);
+        assert_eq!(result.rows.len(), 4);
     }
 
     /// Two instances of the same class where the first immediately dominates

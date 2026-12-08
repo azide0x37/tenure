@@ -100,6 +100,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx, v: &ViewCx, state: &mut State) {
             label(ui, if cfg!(target_os = "macos") { "Cmd+Enter" } else { "Ctrl+Enter" }, Type::Caption, pal.text_tertiary);
             if running {
                 widgets::loading(ui, cx, "Running…");
+                if button(ui, cx, "Cancel", ButtonKind::Quiet).clicked() {
+                    if let (Some(job), Some(query)) = (job, current.as_ref()) {
+                        cx.actions.push(Action::CancelQuery(job, query.clone()));
+                        state.ran = None;
+                    }
+                }
             }
             if let Some(e) = error {
                 // The error sits right under what caused it, in words.

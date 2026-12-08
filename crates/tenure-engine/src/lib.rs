@@ -88,6 +88,13 @@ impl HeapModel for Retained {
             None => Answer::Error("That analysis is no longer loaded.".to_string()),
         }
     }
+    fn answer_cancellable(&self, query: &Query, cancel: &AtomicBool) -> Answer {
+        match &self.model {
+            Some(model) => model.answer_cancellable(query, cancel),
+            None => Answer::Error("That analysis is no longer loaded.".into()),
+        }
+    }
+
 }
 
 impl Drop for Retained {
@@ -106,7 +113,8 @@ struct Job {
 
 pub struct Engine {
     jobs: Sender<Job>,
-    queries: Sender<(u64, JobId, Query)>,
+    queries: Sender<(u64, JobId, Query, Arc<AtomicBool>)>,
+    query_cancels: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>,
     cancels: Mutex<HashMap<JobId, (InstanceId, Arc<AtomicBool>)>>,
     models: Models,
     next_job: AtomicU64,
@@ -194,28 +202,30 @@ impl Engine {
                 .expect("spawn run thread");
         }
 
-        let (queries, query_rx) = mpsc::channel::<(u64, JobId, Query)>();
+        let (queries, query_rx) = mpsc::channel::<(u64, JobId, Query, Arc<AtomicBool>)>();
+        let query_cancels = Arc::new(Mutex::new(HashMap::new()));
         {
-            let (sink, models) = (sink.clone(), models.clone());
+            let (sink, models, flags) = (sink.clone(), models.clone(), query_cancels.clone());
             thread::Builder::new()
                 .name("tenure-query".into())
                 .spawn(move || {
-                    for (ticket, job, query) in query_rx {
+                    for (ticket, job, query, cancel) in query_rx {
                         let model = models.lock().unwrap().get_mut(&job).map(|loaded| {
                             loaded.used = clock.fetch_add(1, Ordering::Relaxed);
                             loaded.model.clone()
                         });
                         let answer = match model {
-                            Some(model) => model.answer(&query),
+                            Some(model) => model.answer_cancellable(&query, &cancel),
                             None => Answer::Error("That analysis is no longer loaded.".to_string()),
                         };
+                        flags.lock().unwrap().remove(&ticket);
                         sink(EngineEvent::Answer { ticket, job, answer });
                     }
                 })
                 .expect("spawn query thread");
         }
 
-        Engine { jobs, queries, cancels: Mutex::new(HashMap::new()), models, next_job: AtomicU64::new(first_job), next_ticket: AtomicU64::new(1) }
+        Engine { jobs, queries, query_cancels, cancels: Mutex::new(HashMap::new()), models, next_job: AtomicU64::new(first_job), next_ticket: AtomicU64::new(1) }
     }
 
     /// Queue a run. Any earlier run of the same instance that has not finished is cancelled:
@@ -246,8 +256,18 @@ impl Engine {
     /// returned ticket.
     pub fn ask(&self, job: JobId, query: Query) -> u64 {
         let ticket = self.next_ticket.fetch_add(1, Ordering::Relaxed);
-        let _ = self.queries.send((ticket, job, query));
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.query_cancels.lock().unwrap().insert(ticket, cancel.clone());
+        if self.queries.send((ticket, job, query, cancel)).is_err() {
+            self.query_cancels.lock().unwrap().remove(&ticket);
+        }
         ticket
+    }
+
+    pub fn cancel_query(&self, ticket: u64) {
+        if let Some(flag) = self.query_cancels.lock().unwrap().get(&ticket) {
+            flag.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Release a finished run's model (its index can be gigabytes). A run that has not
@@ -310,6 +330,37 @@ mod tests {
             inputs: RunInputs { heap: "/dumps/heapdump.20200804.025944.3576.0002.phd".into(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None },
             options: RunOptions::default(),
         }
+    }
+
+    #[test]
+    fn cancelling_a_running_query_releases_the_worker_for_the_next_ticket() {
+        struct WaitingModel(Sender<()>);
+        impl HeapModel for WaitingModel {
+            fn fill(&self, _: &mut RunReport) {}
+            fn answer(&self, _: &Query) -> Answer { Answer::Objects(Vec::new()) }
+            fn answer_cancellable(&self, query: &Query, cancel: &AtomicBool) -> Answer {
+                if !matches!(query, Query::HeapQl { .. }) { return self.answer(query); }
+                self.0.send(()).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !cancel.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(cancel.load(Ordering::Relaxed));
+                Answer::Error("Query cancelled".into())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, events) = channel();
+        let (started, waiting) = channel();
+        let engine = Engine::start(EngineConfig { cache_dir: dir.path().into(), demo: true, physical_memory_bytes: None, cache_cap_bytes: 0 }, move |e| { let _ = tx.send(e); });
+        let job = JobId(1);
+        engine.models.lock().unwrap().insert(job, Loaded { model: Arc::new(WaitingModel(started)), used: 1 });
+        let first = engine.ask(job, Query::HeapQl { text: "SELECT * FROM instances".into(), page: 0, page_size: 1 });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = engine.ask(job, Query::Dominated { object: None });
+        engine.cancel_query(first);
+        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Error(e), .. } if ticket == first && e.contains("cancelled")));
+        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Objects(_), .. } if ticket == second));
     }
 
     #[test]

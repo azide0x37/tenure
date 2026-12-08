@@ -35,6 +35,7 @@ pub enum Action {
     /// "These two are not the same event."
     SetApart { heap: PathBuf, companion: PathBuf },
     Ask(JobId, Query),
+    CancelQuery(JobId, Query),
     /// Open the inspector on an object of a finished run.
     Inspect(JobId, u64),
     CloseInspector,
@@ -472,6 +473,14 @@ impl Session {
                 Action::SetApart { heap, companion } => {
                     let events = self.assoc.set_apart(&heap, &companion, now);
                     self.on_instances(events);
+                }
+                Action::CancelQuery(job, query) => {
+                    let key = (job, query);
+                    if let Some(ticket) = self.answers.tickets.iter().find_map(|(t, q)| (q == &key).then_some(*t)) {
+                        self.engine.cancel_query(ticket);
+                        self.answers.tickets.remove(&ticket);
+                    }
+                    self.answers.asked.remove(&key);
                 }
                 Action::Ask(job, query) => {
                     let key = (job, query.clone());

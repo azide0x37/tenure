@@ -1365,6 +1365,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn limited_page_on_a_large_index_scans_only_the_requested_instances() {
+        let mut parsed = build_test_parse_result();
+        let mut nodes = NodeStore::new();
+        let mut edges = EdgeBuilder::with_capacity(40_000);
+        nodes.add_node(0, 0, 0, NodeType::SuperRoot, Arc::from("SuperRoot"));
+        let class: Arc<str> = Arc::from("example.Item");
+        for i in 1..=40_000u32 {
+            nodes.add_node(u64::from(i), 0, 16, NodeType::Instance, class.clone());
+            edges.add_edge(0, i, 0);
+        }
+        parsed.node_store = nodes;
+        parsed.edge_store = edges.build(40_001);
+        parsed.gc_root_ids = vec![1];
+        parsed.summary.total_instances = 40_000;
+        let state = IndexedAnalysisState::from_parse_result(parsed).unwrap();
+        let result = state.execute_query_paged("SELECT object_id FROM instances LIMIT 10", 2, 6).unwrap();
+        assert_eq!((result.total_rows, result.total_pages, result.total_scanned), (Some(10), Some(2), 10));
+        assert_eq!(result.rows[0][0], 7);
+        assert_eq!(result.rows.len(), 4);
+    }
+
     /// Two instances of the same class where the first immediately dominates
     /// the second. The outer retained subtree already contains the inner one.
     fn build_nested_same_class_parse_result() -> ParseResult {

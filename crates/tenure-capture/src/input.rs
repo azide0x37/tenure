@@ -45,7 +45,17 @@ impl std::fmt::Debug for Input {
 impl Input {
     /// Map a file. The name is the file name without its directory.
     pub fn open(path: &Path) -> Result<Input> {
-        let (map, meta) = crate::snapshot::map(path, None)?;
+        Self::open_cancellable(path, &|| false)
+    }
+
+    pub(crate) fn open_cancellable(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Input> {
+        let (map, meta) = crate::snapshot::map_cancellable(path, None, cancelled).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::Interrupted && cancelled() {
+                CaptureError::Cancelled
+            } else {
+                CaptureError::Io(error)
+            }
+        })?;
         let modified = meta
             .modified()
             .ok()

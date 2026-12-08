@@ -86,7 +86,8 @@ pub fn analyze_with(
     let cancelled = || cancel.load(Ordering::Relaxed);
     let cache_dir = resources.index_dir.parent().unwrap_or(&resources.index_dir);
     std::fs::create_dir_all(cache_dir).map_err(|e| format!("Cannot create snapshot directory {}: {e}", cache_dir.display()))?;
-    let (mapped, _) = tenure_capture::snapshot::map(hprof, Some(cache_dir)).map_err(|e| format!("Could not snapshot {}: {e}", hprof.display()))?;
+    let (mapped, _) = tenure_capture::snapshot::map_cancellable(hprof, Some(cache_dir), &cancelled)
+        .map_err(|e| format!("Could not snapshot {}: {e}", hprof.display()))?;
     let mapping = Arc::new(mapped.ok_or_else(|| format!("{} is empty", hprof.display()))?);
 
     // Whether a class list is already on the user's screen when something goes wrong.

@@ -203,3 +203,37 @@ fn extraction_can_be_cancelled_and_leaves_nothing() {
     assert!(matches!(err, tenure_capture::CaptureError::Cancelled));
     assert_eq!(fs::read_dir(&out).map(|d| d.count()).unwrap_or(0), 0);
 }
+
+#[test]
+fn extraction_charges_all_layers_and_removes_partial_files() {
+    use std::io::Write;
+    use flate2::{write::GzEncoder, Compression};
+    use tenure_capture::containers::{extract_with_budget, Expansion, Step};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let output = tempfile::tempdir().unwrap();
+    let fixtures = expected();
+    let stored = unhex(fixtures["synthetic"]["stored.zip"].as_str().unwrap());
+    let outer = scratch.path().join("event.zip.gz");
+    let mut gzip = GzEncoder::new(fs::File::create(&outer).unwrap(), Compression::fast());
+    gzip.write_all(&stored).unwrap();
+    gzip.finish().unwrap();
+    let loc = Location::file(outer).join(Step::Gzip).join(Step::Member("dir/heapdump.20200101.120000.123.0001.phd".into()));
+
+    // The ZIP decode and its random-access spill fit. Its 32-byte selected
+    // member no longer fits even though each individual operation would.
+    let limit = 2 * stored.len() as u64 + 31;
+    let error = extract_with_budget(&loc, output.path(), &Expansion::new(limit), &mut Silent).unwrap_err();
+    assert!(error.to_string().contains("allowance"), "{error}");
+    assert_eq!(fs::read_dir(output.path()).unwrap().count(), 0);
+    let path = extract_with_budget(&loc, output.path(), &Expansion::new(limit + 1), &mut Silent).unwrap();
+    assert_eq!(fs::metadata(path).unwrap().len(), 32);
+
+    let archive = scratch.path().join("nested.tar.gz");
+    fs::write(&archive, unhex(fixtures["synthetic"]["gz-in-tar.tar.gz"].as_str().unwrap())).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let loc = Location::file(archive).join(Step::Gzip).join(Step::Member("heapdump.phd.gz".into())).join(Step::Gzip);
+    let error = extract_with_budget(&loc, other.path(), &Expansion::new(32), &mut Silent).unwrap_err();
+    assert!(error.to_string().contains("allowance"), "{error}");
+    assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0);
+}

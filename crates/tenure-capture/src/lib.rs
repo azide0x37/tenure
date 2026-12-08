@@ -29,8 +29,10 @@ pub mod syscore;
 pub mod validate;
 pub mod error;
 pub mod input;
+pub mod snapshot;
 pub mod probe;
 pub mod sniff;
+pub mod space;
 pub mod text;
 
 pub use convert::{convert, Conversion, ConvertRequest, Observer};

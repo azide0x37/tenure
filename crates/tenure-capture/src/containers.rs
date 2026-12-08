@@ -1124,12 +1124,16 @@ pub fn locate(virtual_path: &Path) -> Result<Location> {
         .find(|p| p.is_file())
         .ok_or_else(|| CaptureError::format(format!("{} is no longer there.", virtual_path.display())))?;
     let listing = peek(archive, &PeekOptions { head: 512, budget: crate::probe::PEEK_BUDGET })?;
+    let complete = listing.complete;
     listing
         .members
         .into_iter()
         .find(|m| m.virtual_path() == virtual_path)
         .map(|m| m.location)
         .ok_or_else(|| {
+            if !complete {
+                return CaptureError::format(format!("The archive listing reached its preview limit before {}. Extract the member locally and select it again.", virtual_path.display()));
+            }
             CaptureError::format(format!(
                 "{} no longer holds {}. The archive may have been replaced; drop it again.",
                 archive.display(),

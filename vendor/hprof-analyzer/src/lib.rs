@@ -64,38 +64,12 @@ pub enum HprofLoaderError {
 
 /// A loader for HPROF files that uses memory-mapped I/O for zero-copy access.
 ///
-/// # Safety Guarantees
+/// # Stability of the input file
 ///
-/// This struct provides a **safe** interface around `unsafe` memory mapping operations.
-/// The safety invariants are:
-///
-/// 1. **Read-only access**: The memory map is created with read-only permissions,
-///    preventing accidental modification of the underlying file.
-///
-/// 2. **Lifetime management**: The `Mmap` handle maintains the validity of the mapped
-///    memory region. The memory is automatically unmapped when the handle is dropped.
-///
-/// 3. **OS-level protection**: The operating system enforces read-only access at the
-///    page level, so even if unsafe code attempts to write, the OS will raise a
-///    segmentation fault rather than corrupting the file.
-///
-/// # Why `unsafe` is Used
-///
-/// The `memmap2::MmapOptions::map()` method is marked `unsafe` because:
-///
-/// - **Raw memory access**: It provides direct access to memory pages that are
-///   managed by the OS, bypassing Rust's normal ownership and borrowing rules.
-///
-/// - **Concurrent modification risk**: If the file is modified by another process
-///   while mapped, reading from the map could see inconsistent data. However, this
-///   is mitigated by:
-///     - Using read-only mapping (prevents our process from modifying it)
-///     - HPROF files are typically immutable once written
-///     - The file handle is kept open, preventing truncation on Unix systems
-///
-/// - **Platform-specific behavior**: Memory mapping behavior varies across platforms
-///   (Windows vs Unix), and the `unsafe` marker ensures developers are aware of
-///   platform-specific considerations.
+/// The caller must ensure the underlying file stays unchanged for the lifetime of
+/// every mapping. A read-only mapping restricts writes through that view. Another
+/// Unix process can still truncate an open file, invalidating its mapped pages.
+/// Take a private snapshot before mapping files that other processes can modify.
 ///
 /// # Performance Benefits
 ///
@@ -157,21 +131,8 @@ impl HprofLoader {
     ///
     /// # Safety
     ///
-    /// While this method uses `unsafe` internally, it provides a **safe** interface
-    /// by ensuring:
-    ///
-    /// 1. The file is opened with read-only permissions
-    /// 2. The memory map is created as read-only
-    /// 3. The file handle is kept alive for the lifetime of the map
-    /// 4. Proper error handling for all failure cases
-    ///
-    /// The `unsafe` block is necessary because `MmapOptions::map()` is marked unsafe
-    /// due to the raw memory access it provides. However, our usage is safe because:
-    ///
-    /// - We only create read-only mappings
-    /// - We maintain the file handle to prevent truncation
-    /// - We validate the file exists and is readable before mapping
-    /// - We handle all error cases explicitly
+    /// The input must remain immutable until the last mapping is dropped.
+    /// Use a private snapshot for files from a producer or shared folder.
     ///
     /// # Errors
     ///
@@ -204,9 +165,6 @@ impl HprofLoader {
     pub fn map_file(&self) -> Result<Mmap, HprofLoaderError> {
         log::debug!("Opening HPROF file: {:?}", self.path);
 
-        // Open the file with read-only permissions.
-        // Keeping the file handle open prevents the file from being truncated
-        // or deleted while the memory map is active (on Unix systems).
         let file = File::open(&self.path).map_err(|source| {
             log::error!("Failed to open file: {:?}", self.path);
             HprofLoaderError::FileOpen {
@@ -238,32 +196,7 @@ impl HprofLoader {
             metadata.len()
         );
 
-        // SAFETY: This unsafe block is safe because:
-        //
-        // 1. **Read-only mapping**: We create a read-only memory map, which means
-        //    the OS will prevent any writes to the mapped memory region. Even if
-        //    unsafe code attempts to write, the OS will raise a segmentation fault.
-        //
-        // 2. **File handle lifetime**: The `file` handle is kept alive (not dropped)
-        //    during the mapping operation. On Unix systems, this prevents the file
-        //    from being truncated or deleted while mapped. The `Mmap` handle will
-        //    maintain the mapping until it's dropped.
-        //
-        // 3. **No concurrent writes**: HPROF files are typically immutable once written.
-        //    We're opening the file read-only, so our process cannot modify it.
-        //    Other processes could theoretically modify it, but:
-        //      - This is rare for HPROF files (they're typically write-once)
-        //      - The OS page cache will handle consistency
-        //      - If this is a concern, file locking can be added
-        //
-        // 4. **Platform portability**: `memmap2` handles platform-specific differences
-        //    (Windows vs Unix) internally, so our usage is portable.
-        //
-        // 5. **Error handling**: We properly handle all error cases returned by `map()`.
-        //
-        // The `unsafe` marker exists because memory mapping provides raw access to
-        // OS-managed memory pages, bypassing Rust's normal safety guarantees. However,
-        // our specific usage pattern (read-only mapping of an immutable file) is safe.
+        // SAFETY: callers must arrange stable backing storage for the mapping.
         let mmap_result = unsafe {
             MmapOptions::new()
                 .map(&file)

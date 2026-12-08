@@ -11,6 +11,7 @@
 //! [`probe_all`] returns every identity; [`probe`] keeps the one-file answer for callers that
 //! want it.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use tenure_core::{Arrival, Completeness, DumpKind, FileIdentity, Stamp};
@@ -19,14 +20,14 @@ use crate::containers::{self, PeekOptions};
 use crate::error::{CaptureError, Result};
 use crate::input::Input;
 use crate::javacore::{each_java_line_in_head, has_javacore_records, process_id, strip_through, tagged};
-use crate::sniff::{classify_name, signature, SigKind};
+use crate::sniff::{classify_name, signature_of_head, SigKind};
 use crate::snap::header_in_head;
 use crate::text::{java_text_encoding_of, js_trim};
 
 /// How much of the head of a file the probe may read.
 pub const PROBE_BYTES: u64 = 256 * 1024;
 /// Most bytes inflated while peeking into one compressed container.
-pub const PEEK_BUDGET: u64 = 1 << 30;
+pub const PEEK_BUDGET: u64 = 16 << 20;
 /// Most bytes of ELF notes read for the process id.
 const NOTE_BYTES: u64 = 16 << 20;
 
@@ -44,8 +45,16 @@ pub fn probe(path: &Path, arrival: Arrival) -> Result<Option<FileIdentity>> {
 /// missing, or a dump compressed with 7z/XZ/bzip2/Zstandard/compress, with the workbench's
 /// diagnostic.
 pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
-    let input = Input::open(path)?;
-    let sig = signature(&input);
+    let mut file = crate::snapshot::source(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() { return Ok(Vec::new()); }
+    let total = meta.len();
+    let modified = meta.modified().ok().and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut head = Vec::new();
+    (&mut file).take(PROBE_BYTES).read_to_end(&mut head)?;
+    let input = Input::from_vec(name, head, modified);
+    let sig = signature_of_head(input.bytes(), total, input.name());
     if sig.kind.is_unsupported_container() {
         if classify_name(input.name()).is_some() {
             let message = format!(
@@ -58,12 +67,30 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
         return Ok(Vec::new());
     }
     if !sig.kind.is_container() {
-        let Some(kind) = kind_for(sig.kind, input.name(), input.peek(0, PROBE_BYTES), input.len()) else { return Ok(Vec::new()) };
+        let Some(kind) = kind_for(sig.kind, input.name(), input.peek(0, PROBE_BYTES), total) else { return Ok(Vec::new()) };
         let mut id = FileIdentity::new(path, kind, arrival);
-        id.size = input.len();
+        id.size = total;
         id.modified = input.modified();
         let head = input.peek(0, PROBE_BYTES);
-        fill(&mut id, head, input.len(), Some(input.tail(4096)), Some(&input));
+        let tail_len = total.min(4096);
+        file.seek(SeekFrom::Start(total - tail_len))?;
+        let mut tail = Vec::new();
+        (&mut file).take(tail_len).read_to_end(&mut tail)?;
+        fill(&mut id, head, total, Some(&tail), None);
+        if sig.kind == SigKind::ElfCore && id.pid.is_none() && id.external.is_some() {
+            let pid = elf_pid_from(head, total, |at, width, le| {
+                let mut number = [0; 8];
+                let dest = &mut number[..width as usize];
+                if let Some(bytes) = usize::try_from(at).ok().and_then(|i| head.get(i..i.checked_add(dest.len())?)) {
+                    dest.copy_from_slice(bytes);
+                } else {
+                    file.seek(SeekFrom::Start(at)).ok()?;
+                    file.read_exact(dest).ok()?;
+                }
+                Some(crate::input::read_uint(dest, le))
+            });
+            id.pid = pid.filter(|v| id.external.is_some_and(|stamp| stamp.pid == *v));
+        }
         return Ok(vec![id]);
     }
 
@@ -85,7 +112,7 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
         };
         let mut id = FileIdentity::new(m.virtual_path(), kind, arrival);
         id.external = Stamp::parse(&m.name).or(id.external);
-        id.size = m.size.unwrap_or(input.len());
+        id.size = m.size.unwrap_or(meta.len());
         id.modified = input.modified();
         id.containers = m.containers.iter().map(|k| k.label().to_string()).collect();
         fill(&mut id, &m.head, total, m.tail.as_deref(), m.input.as_ref());
@@ -262,7 +289,10 @@ fn probe_core(head: &[u8], full: Option<&Input>, id: &mut FileIdentity) {
 /// x86-64, AArch64, PowerPC and s390 only, last note wins. Reads the program headers and at
 /// most 16 MiB of notes.
 pub fn elf_process_id(input: &Input) -> Option<u32> {
-    let b = input.peek(0, 64);
+    elf_pid_from(input.peek(0, 64), input.len(), |at, width, le| input.uint(at, width, le).ok())
+}
+
+fn elf_pid_from(b: &[u8], length: u64, mut number: impl FnMut(u64, u8, bool) -> Option<u64>) -> Option<u32> {
     if b.len() < 20 || b[..4] != [0x7f, b'E', b'L', b'F'] {
         return None;
     }
@@ -272,7 +302,7 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
     }
     let (is64, le) = (cls == 2, order == 1);
     let width = if is64 { 8 } else { 4 };
-    let n = |at: u64, w: u8| input.uint(at, w, le).ok();
+    let mut n = |at: u64, w: u8| number(at, w, le);
     if n(16, 2)? != 4 {
         return None; // not ET_CORE
     }
@@ -280,9 +310,10 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
     let stride = n(if is64 { 54 } else { 42 }, 2)?;
     let mut count = n(if is64 { 56 } else { 44 }, 2)?;
     if count == 65_535 {
-        count = n(n(if is64 { 40 } else { 32 }, width)? + if is64 { 44 } else { 28 }, 4)?;
+        let section = n(if is64 { 40 } else { 32 }, width)?;
+        count = n(section.checked_add(if is64 { 44 } else { 28 })?, 4)?;
     }
-    if stride < if is64 { 56 } else { 32 } || ph.checked_add(count.checked_mul(stride)?)? > input.len() {
+    if stride < if is64 { 56 } else { 32 } || ph.checked_add(count.checked_mul(stride)?)? > length || count > NOTE_BYTES / stride {
         return None;
     }
     let machine = n(18, 2)?;
@@ -297,17 +328,17 @@ pub fn elf_process_id(input: &Input) -> Option<u32> {
             continue;
         }
         let (off, len) = (n(p + 8, 8)?, n(p + 32, 8)?);
-        let end = off.saturating_add(len.min(budget)).min(input.len());
+        let end = off.saturating_add(len.min(budget)).min(length);
         budget = budget.saturating_sub(len);
         let mut j = off;
-        while j + 12 <= end {
+        while end.saturating_sub(j) >= 12 {
             let (namesz, descsz, kind) = (n(j, 4)?, n(j + 4, 4)?, n(j + 8, 4)?);
             let desc = j + 12 + namesz.div_ceil(4) * 4;
             let next = desc + descsz.div_ceil(4) * 4;
             if next > end {
                 break;
             }
-            if kind == 3 && namesz == 5 && descsz >= 32 && input.peek(j + 12, 4) == b"CORE" {
+            if kind == 3 && namesz == 5 && descsz >= 32 && n(j + 12, 4)? == crate::input::read_uint(b"CORE", le) {
                 pid = n(desc + 24, 4).map(|v| v as u32);
             }
             j = next;

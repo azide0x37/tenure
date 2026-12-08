@@ -57,10 +57,10 @@ pub enum EngineEvent {
 type Sink = Arc<dyn Fn(EngineEvent) + Send + Sync>;
 type Models = Arc<Mutex<HashMap<JobId, Loaded>>>;
 /// Run directories that must survive pruning: the running job's and every loaded model's,
-/// each with its cross-process claim (`cache::claim`). A model's entry goes when the model
+/// each with its cross-process claim (`cache::reserve`). A model's entry goes when the model
 /// itself is dropped (see [`Retained`]), not when it is forgotten: a query may still be using
 /// it, and on Windows its files cannot be deleted while they are mapped.
-type Held = Arc<Mutex<HashMap<JobId, (PathBuf, Option<cache::Claim>)>>>;
+type Held = Arc<Mutex<HashMap<JobId, cache::Claim>>>;
 
 /// A finished run's model and when it was last used, for releasing the least recently used
 /// one when a new analysis needs its memory reservation.
@@ -124,7 +124,7 @@ impl Engine {
         prune(&config, &held);
         // Number runs past every run directory already in the cache (an earlier session's, or
         // another Tenure's sharing the folder), so a new run never writes into one of them.
-        let first_job = cache::highest_job(&config.cache_dir) + 1;
+        let first_job = cache::highest_job(&config.cache_dir).saturating_add(1);
 
         let clock = Arc::new(AtomicU64::new(1));
         let (jobs, job_rx) = mpsc::channel::<Job>();
@@ -147,12 +147,18 @@ impl Engine {
                                 pipeline::Emit::Partial(report) => sink(EngineEvent::Partial { job: job.id, instance, report: Arc::new(report) }),
                             }
                         };
-                        let run_dir = pipeline::run_dir(&config, &job.request, job.id);
-                        let claim = cache::claim(&run_dir).map_err(|e| log::warn!("Run directory {} not claimed: {e}", run_dir.display())).ok();
-                        held.lock().unwrap().insert(job.id, (run_dir, claim));
+                        let claim = match cache::reserve(&config.cache_dir, instance.0, revision, job.id.0) {
+                            Ok(claim) => claim,
+                            Err(error) => {
+                                sink(EngineEvent::Failed { job: job.id, instance, revision, error: format!("Cannot reserve a cache directory in {}: {error}", config.cache_dir.display()) });
+                                continue;
+                            }
+                        };
+                        let run_dir = claim.path().to_owned();
+                        held.lock().unwrap().insert(job.id, claim);
                         let mut release = || release_least_recent(&models);
                         // A panic inside a reader fails that run, not the application.
-                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pipeline::run(&job.request, &config, job.id, &job.cancel, &emit, &mut release)))
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pipeline::run(&job.request, &config, &run_dir, &job.cancel, &emit, &mut release)))
                             .unwrap_or_else(|panic| {
                                 let what = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()));
                                 Err(format!("Tenure hit an internal error while reading this dump ({}).", what.unwrap_or_else(|| "no details".into())))
@@ -288,7 +294,7 @@ fn release_least_recent(models: &Models) -> bool {
 
 /// Keep the cache under its cap without touching the running job or any loaded model.
 fn prune(config: &EngineConfig, held: &Held) {
-    let protected: HashSet<PathBuf> = held.lock().unwrap().values().map(|(dir, _)| dir.clone()).collect();
+    let protected: HashSet<PathBuf> = held.lock().unwrap().values().map(|claim| claim.path().to_owned()).collect();
     match cache::prune(&config.cache_dir, config.cache_cap_bytes, &protected) {
         Ok(pruned) if !pruned.removed.is_empty() => log::info!("Cache: removed {} old runs, {} MB freed", pruned.removed.len(), pruned.freed_bytes / 1_000_000),
         Ok(_) => {}
@@ -310,6 +316,21 @@ mod tests {
             inputs: RunInputs { heap: "/dumps/heapdump.20200804.025944.3576.0002.phd".into(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None },
             options: RunOptions::default(),
         }
+    }
+
+    #[test]
+    fn a_cache_reservation_error_fails_before_the_pipeline_runs() {
+        let root = tempfile::tempdir().unwrap();
+        let cache_dir = root.path().join("occupied");
+        std::fs::write(&cache_dir, b"original").unwrap();
+        let (tx, rx) = channel();
+        let engine = Engine::start(EngineConfig { cache_dir: cache_dir.clone(), demo: true, physical_memory_bytes: None, cache_cap_bytes: 0 }, move |event| {
+            let _ = tx.send(event);
+        });
+        let job = engine.submit(request(1));
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), EngineEvent::Failed { job: failed, error, .. }
+            if failed == job && error.contains("Cannot reserve")));
+        assert_eq!(std::fs::read(cache_dir).unwrap(), b"original");
     }
 
     #[test]

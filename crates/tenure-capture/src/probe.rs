@@ -26,7 +26,7 @@ use crate::text::{java_text_encoding_of, js_trim};
 /// How much of the head of a file the probe may read.
 pub const PROBE_BYTES: u64 = 256 * 1024;
 /// Most bytes inflated while peeking into one compressed container.
-pub const PEEK_BUDGET: u64 = 1 << 30;
+pub const PEEK_BUDGET: u64 = 16 << 20;
 /// Most bytes of ELF notes read for the process id.
 const NOTE_BYTES: u64 = 16 << 20;
 

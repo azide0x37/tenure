@@ -35,7 +35,7 @@ cargo test --locked -p tenure-capture -p tenure-core -p tenure-engine -p tenure-
 
 For interface work, run `cargo test --locked -p tenure-app` on Windows or macOS. For analyzer changes, run `cargo test --locked -p hprof-analyzer --lib -- --test-threads=1`.
 
-CI compares PHD v4, v5 and v6 conversions and four constructed core variants byte for byte with exports from the independent browser workbench. The checkout includes those inputs and expected files. The engine also checks the OpenJ9 sample against recorded HeapLens results. A missing reference file fails the test. [Fixture provenance](test-support/goldens/README.md)
+CI on Linux, Windows, Intel Mac and Apple Silicon compares PHD v4, v5 and v6 conversions and four constructed core variants byte for byte with exports from the independent browser workbench. The checkout includes those inputs and expected files. The engine also checks the OpenJ9 sample against recorded HeapLens results. A missing reference file fails the test. [Fixture provenance](test-support/goldens/README.md)
 
 The larger workbench comparisons appear as `ignored` with a reason. To run the capture fidelity suite with the full external corpus and Node.js installed, use the following command. It includes the 321 MB IBM Java 8 export comparison and excludes the timing benchmarks.
 

@@ -11,6 +11,7 @@
 //! [`probe_all`] returns every identity; [`probe`] keeps the one-file answer for callers that
 //! want it.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use tenure_core::{Arrival, Completeness, DumpKind, FileIdentity, Stamp};
@@ -19,7 +20,7 @@ use crate::containers::{self, PeekOptions};
 use crate::error::{CaptureError, Result};
 use crate::input::Input;
 use crate::javacore::{each_java_line_in_head, has_javacore_records, process_id, strip_through, tagged};
-use crate::sniff::{classify_name, signature, SigKind};
+use crate::sniff::{classify_name, signature_of_head, SigKind};
 use crate::snap::header_in_head;
 use crate::text::{java_text_encoding_of, js_trim};
 
@@ -44,8 +45,16 @@ pub fn probe(path: &Path, arrival: Arrival) -> Result<Option<FileIdentity>> {
 /// missing, or a dump compressed with 7z/XZ/bzip2/Zstandard/compress, with the workbench's
 /// diagnostic.
 pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
-    let input = Input::open(path)?;
-    let sig = signature(&input);
+    let mut file = crate::snapshot::source(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() { return Ok(Vec::new()); }
+    let total = meta.len();
+    let modified = meta.modified().ok().and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut head = Vec::new();
+    (&mut file).take(PROBE_BYTES).read_to_end(&mut head)?;
+    let input = Input::from_vec(name, head, modified);
+    let sig = signature_of_head(input.bytes(), total, input.name());
     if sig.kind.is_unsupported_container() {
         if classify_name(input.name()).is_some() {
             let message = format!(
@@ -58,12 +67,17 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
         return Ok(Vec::new());
     }
     if !sig.kind.is_container() {
-        let Some(kind) = kind_for(sig.kind, input.name(), input.peek(0, PROBE_BYTES), input.len()) else { return Ok(Vec::new()) };
+        let Some(kind) = kind_for(sig.kind, input.name(), input.peek(0, PROBE_BYTES), total) else { return Ok(Vec::new()) };
         let mut id = FileIdentity::new(path, kind, arrival);
-        id.size = input.len();
+        id.size = total;
         id.modified = input.modified();
         let head = input.peek(0, PROBE_BYTES);
-        fill(&mut id, head, input.len(), Some(input.tail(4096)), Some(&input));
+        let tail_len = total.min(4096);
+        file.seek(SeekFrom::Start(total - tail_len))?;
+        let mut tail = Vec::new();
+        (&mut file).take(tail_len).read_to_end(&mut tail)?;
+        let core = if sig.kind == SigKind::ElfCore { Some(Input::open(path)?) } else { None };
+        fill(&mut id, head, total, Some(&tail), core.as_ref());
         return Ok(vec![id]);
     }
 
@@ -85,7 +99,7 @@ pub fn probe_all(path: &Path, arrival: Arrival) -> Result<Vec<FileIdentity>> {
         };
         let mut id = FileIdentity::new(m.virtual_path(), kind, arrival);
         id.external = Stamp::parse(&m.name).or(id.external);
-        id.size = m.size.unwrap_or(input.len());
+        id.size = m.size.unwrap_or(meta.len());
         id.modified = input.modified();
         id.containers = m.containers.iter().map(|k| k.label().to_string()).collect();
         fill(&mut id, &m.head, total, m.tail.as_deref(), m.input.as_ref());

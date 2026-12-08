@@ -7,7 +7,6 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -85,14 +84,10 @@ pub fn analyze_with(
     release: &mut dyn FnMut() -> bool,
 ) -> Result<Arc<dyn HeapModel>, String> {
     let cancelled = || cancel.load(Ordering::Relaxed);
-    let file = File::open(hprof).map_err(|e| format!("Could not open {}: {e}", hprof.display()))?;
-    // SAFETY: the HPROF is Tenure's own output in the run cache, or a dump the user dropped;
-    // neither is written while the analysis runs (the watcher only hands over stable files).
-    // On Windows the mapping also keeps other programs from deleting or truncating the file
-    // until the result is released.
-    let mapping = Arc::new(unsafe { Mmap::map(&file) }.map_err(|e| format!("Could not map {}: {e}", hprof.display()))?);
-    // The mapping keeps what it needs; holding the handle would only keep the file busier.
-    drop(file);
+    let cache_dir = resources.index_dir.parent().unwrap_or(&resources.index_dir);
+    std::fs::create_dir_all(cache_dir).map_err(|e| format!("Cannot create snapshot directory {}: {e}", cache_dir.display()))?;
+    let (mapped, _) = tenure_capture::snapshot::map(hprof, Some(cache_dir)).map_err(|e| format!("Could not snapshot {}: {e}", hprof.display()))?;
+    let mapping = Arc::new(mapped.ok_or_else(|| format!("{} is empty", hprof.display()))?);
 
     // Whether a class list is already on the user's screen when something goes wrong.
     let listed = Cell::new(false);

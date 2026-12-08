@@ -4,7 +4,6 @@
 //! mapping, so opening a 4 GB core inside a tar costs nothing. Inflated members live in memory
 //! or in a session temp file, behind the same type.
 
-use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -46,8 +45,7 @@ impl std::fmt::Debug for Input {
 impl Input {
     /// Map a file. The name is the file name without its directory.
     pub fn open(path: &Path) -> Result<Input> {
-        let file = File::open(path)?;
-        let meta = file.metadata()?;
+        let (map, meta) = crate::snapshot::map(path, None)?;
         let modified = meta
             .modified()
             .ok()
@@ -55,13 +53,9 @@ impl Input {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         let name: Arc<str> = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into();
-        if meta.len() == 0 {
+        let Some(map) = map else {
             return Ok(Input { name, backing: Arc::new(Backing::Mem(Vec::new())), start: 0, len: 0, modified });
-        }
-        // SAFETY: the mapping is read-only. A capture that is truncated by another process while
-        // mapped would fault; the watcher only hands over files that have stopped changing and
-        // can be opened exclusively, and a run holds no other handle that could shrink them.
-        let map = unsafe { Mmap::map(&file)? };
+        };
         let len = map.len();
         Ok(Input { name, backing: Arc::new(Backing::Map(map)), start: 0, len, modified })
     }
@@ -177,6 +171,17 @@ pub fn sign_extend(v: u64, width: u8) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_slice_keeps_the_snapshot_after_source_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("member.tar");
+        std::fs::write(&source, b"header member").unwrap();
+        let archive = Input::open(&source).unwrap();
+        let member = archive.slice("member", 7, 6).unwrap();
+        std::fs::write(source, b"next").unwrap();
+        assert_eq!(member.bytes(), b"member");
+    }
 
     #[test]
     fn integers_and_bounds() {

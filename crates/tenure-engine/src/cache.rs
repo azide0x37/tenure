@@ -87,7 +87,11 @@ pub fn reserve(root: &Path, instance: u64, revision: u32, preferred: u64) -> io:
     loop {
         let dir = root.join(run_dir_name(instance, revision, suffix));
         match fs::create_dir(&dir) {
-            Ok(()) => return lock_marker(&dir),
+            Ok(()) => {
+                let claim = lock_marker(&dir);
+                if claim.is_err() { let _ = fs::remove_dir(&dir); }
+                return claim;
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 suffix = suffix.checked_add(1).ok_or_else(|| io::Error::other("Run directory numbers exhausted"))?;
             }

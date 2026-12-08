@@ -76,10 +76,10 @@ jobs:
           $process = Start-Process .\app\Tenure.exe -ArgumentList '--self-test' -Wait -PassThru
           Get-Content .\app\TenureData\self-test.txt
           if ($process.ExitCode -ne 0) { throw "Self-test exited with $($process.ExitCode)" }
-      - name: Verify cache claims across Windows processes
-        run: cargo test --locked -p tenure-engine --test cache_process
       - name: Compare Windows capture conversions with the golden exports
         run: cargo test --locked -p tenure-capture --test golden_phd --test golden_capture -- --test-threads=1
+      - name: Verify cache claims across Windows processes
+        run: cargo test --locked -p tenure-engine --test cache_process
 
   mac-binary:
     name: Build macOS (${{ matrix.target }})
@@ -105,10 +105,10 @@ jobs:
         run: cargo test --release --locked -p tenure-app --target ${{ matrix.target }} -- --test-threads=1
       - name: Compare native Mac capture conversions with the golden exports
         run: cargo test --release --locked -p tenure-capture --target ${{ matrix.target }} --test golden_phd --test golden_capture -- --test-threads=1
-      - name: Verify cache claims across Mac processes
-        run: cargo test --release --locked -p tenure-engine --target ${{ matrix.target }} --test cache_process
       - name: Run the native binary
         run: target/${{ matrix.target }}/release/tenure --version
+      - name: Verify cache claims across Mac processes
+        run: cargo test --release --locked -p tenure-engine --target ${{ matrix.target }} --test cache_process
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

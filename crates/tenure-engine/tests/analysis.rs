@@ -1,15 +1,14 @@
 //! The real pipeline (not the demo) on the workbench's HPROF exports.
 //!
-//! Fixtures live in `browser-test/` in the optional validation corpus. A test whose fixture is
-//! missing prints a note and passes, so the suite runs on machines without the captures.
+//! The checkout carries the small reference captures. Explicit IBM and companion tests use the external corpus.
 //! Expected counts come from the independent HPROF validator in `tenure-capture` and from
 //! `work/heaplens-results.json` (HeapLens' own server run on the OpenJ9 sample).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
+#[path = "../../../test-support/golden.rs"]
+mod golden;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -21,14 +20,8 @@ use tenure_core::report::{ObjectRow, RunReport};
 use tenure_core::{DumpKind, JobId, RunInputs, RunOptions, RunRequest, Stage};
 use tenure_engine::{Answer, Engine, EngineConfig, EngineEvent, Query, DEFAULT_CACHE_CAP_BYTES};
 
-fn fixture(name: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join("browser-test").join(name);
-    if path.is_file() {
-        Some(path)
-    } else {
-        eprintln!("note: {} is not present; skipping", path.display());
-        None
-    }
+fn fixture(name: &str) -> PathBuf {
+    golden::required(&format!("browser-test/{name}"))
 }
 
 fn request(path: &Path, instance: u64) -> RunRequest {
@@ -37,17 +30,6 @@ fn request(path: &Path, instance: u64) -> RunRequest {
         revision: 1,
         inputs: RunInputs { heap: path.to_path_buf(), heap_kind: DumpKind::Hprof, javacore: None, snap: None, core: None },
         options: RunOptions::default(),
-    }
-}
-
-/// A PHD from `work/`, beside the browser fixtures.
-fn phd(name: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join(name);
-    if path.is_file() {
-        Some(path)
-    } else {
-        eprintln!("note: {} is not present; skipping", path.display());
-        None
     }
 }
 
@@ -200,7 +182,7 @@ fn is_anchor_name(name: &str) -> bool {
 }
 
 fn check_against_validator(name: &str, report: &RunReport) {
-    let path = fixture(name).unwrap();
+    let path = fixture(name);
     let v = validator_counts(&path);
     let totals = report.totals.as_ref().unwrap();
     eprintln!(
@@ -248,8 +230,8 @@ fn check_report_shape(name: &str, out: &Finished, report: &RunReport) {
 #[test]
 fn fixtures_match_the_validator_and_recorded_heaplens_results() {
     let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
-    for (n, name) in ["web-openj9-sample.hprof", "web-large-v5.hprof", "web-capture.hprof", "web-legacy.hprof"].into_iter().enumerate() {
-        let Some(path) = fixture(name) else { continue };
+    for (n, name) in ["web-openj9-sample.hprof", "web-large-v5.hprof", "web-legacy.hprof"].into_iter().enumerate() {
+        let path = fixture(name);
         let out = harness.run(&path, n as u64 + 1);
         let report = finished(&out);
         eprintln!("{name}: {} ms, storage {:?}", out.elapsed.as_millis(), report.storage);
@@ -259,12 +241,8 @@ fn fixtures_match_the_validator_and_recorded_heaplens_results() {
     }
 
     // HeapLens' own server run on the OpenJ9 sample, recorded by the workbench.
-    let Some(path) = fixture("web-openj9-sample.hprof") else { return };
-    let recorded = fixtures::root().join("heaplens-results.json");
-    let Ok(text) = std::fs::read_to_string(&recorded) else {
-        eprintln!("note: {} is not present; skipping the HeapLens comparison", recorded.display());
-        return;
-    };
+    let path = fixture("web-openj9-sample.hprof");
+    let text = std::fs::read_to_string(golden::required("heaplens-results.json")).unwrap();
     let recorded: serde_json::Value = serde_json::from_str(&text).unwrap();
     let summary = &recorded["analysis"]["summary"];
     let out = harness.run(&path, 10);
@@ -286,8 +264,20 @@ fn fixtures_match_the_validator_and_recorded_heaplens_results() {
 }
 
 #[test]
+#[ignore = "requires the external workbench capture with companions"]
+fn companion_capture_matches_the_validator() {
+    let name = "web-capture.hprof";
+    let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
+    let out = harness.run(&fixture(name), 1);
+    let report = finished(&out);
+    check_report_shape(name, &out, &report);
+    check_against_validator(name, &report);
+    assert_eq!(report.storage.as_ref().unwrap().mode, "memory");
+}
+
+#[test]
 fn every_query_is_answered_on_the_openj9_sample() {
-    let Some(path) = fixture("web-openj9-sample.hprof") else { return };
+    let path = fixture("web-openj9-sample.hprof");
     let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let out = harness.run(&path, 1);
     let report = finished(&out);
@@ -402,7 +392,7 @@ fn largest_drop_opens_the_same_subtree_in_memory_and_on_disk() {
 
 #[test]
 fn a_forced_disk_run_matches_memory_and_survives_pruning_while_loaded() {
-    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let path = fixture("web-large-v5.hprof");
     let memory = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let in_memory = finished(&memory.run(&path, 1));
 
@@ -436,7 +426,7 @@ fn a_forced_disk_run_matches_memory_and_survives_pruning_while_loaded() {
 
 #[test]
 fn cancelling_mid_run_stops_promptly_and_leaves_no_index() {
-    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let path = fixture("web-large-v5.hprof");
     // Cancel from inside the engine the moment the shallow histogram is published: phase 2 and
     // the dominator tree are still ahead, and a disk index is half built.
     let cancelled_at = Arc::new(OnceLock::<Instant>::new());
@@ -498,7 +488,7 @@ impl Observer for Quiet {
 /// dominator row, count, path step or referrer may show it.
 #[test]
 fn a_converted_phd_shows_no_synthetic_anchor() {
-    let Some(path) = phd("openj9-sample.phd") else { return };
+    let path = golden::required("openj9-sample.phd");
     // What the conversion writes (the HPROF bytes themselves are not Tenure's to change).
     let out = tempfile::tempdir().unwrap();
     let inputs = RunInputs { heap: path.clone(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None };
@@ -558,7 +548,7 @@ fn a_converted_phd_shows_no_synthetic_anchor() {
 /// with "another process has locked a portion of the file".)
 #[test]
 fn results_stay_loaded_in_memory_and_on_disk_while_more_runs_start() {
-    let (Some(small), Some(large)) = (fixture("web-openj9-sample.hprof"), fixture("web-large-v5.hprof")) else { return };
+    let (small, large) = (fixture("web-openj9-sample.hprof"), fixture("web-large-v5.hprof"));
     let memory = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let disk = start(Some(1), DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let first = memory.run(&small, 1);
@@ -582,7 +572,7 @@ fn results_stay_loaded_in_memory_and_on_disk_while_more_runs_start() {
 /// released (and pruned), the new one is built beside it, and nothing collides.
 #[test]
 fn a_forgotten_disk_result_can_be_analysed_again_at_once() {
-    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let path = fixture("web-large-v5.hprof");
     let harness = start(Some(1), 0, |_, _| {});
     let first = harness.run(&path, 5);
     let report = finished(&first);
@@ -608,7 +598,7 @@ fn a_forgotten_disk_result_can_be_analysed_again_at_once() {
 /// past the first one's and never prunes a run the first one still has loaded.
 #[test]
 fn a_run_loaded_elsewhere_is_not_pruned() {
-    let Some(path) = fixture("web-large-v5.hprof") else { return };
+    let path = fixture("web-large-v5.hprof");
     let first = start(Some(1), DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let out = first.run(&path, 1);
     finished(&out);
@@ -633,9 +623,9 @@ fn a_run_loaded_elsewhere_is_not_pruned() {
 /// The 321 MB IBM Java 8 export. Run with
 /// `cargo test --release -p tenure-engine --test analysis -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "requires the external IBM Java 8 reference export"]
 fn large_ibm8_capture() {
-    let Some(path) = fixture("web-ibm8.hprof") else { return };
+    let path = fixture("web-ibm8.hprof");
     let harness = start(None, DEFAULT_CACHE_CAP_BYTES, |_, _| {});
     let out = harness.run(&path, 1);
     let report = finished(&out);

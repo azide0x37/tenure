@@ -9,13 +9,13 @@
 //! outcome (error message, or format, width, byte order, segment count, truncation, PIDs) and
 //! on what `locate` and `read` return at addresses around every segment edge.
 //!
-//! Skipped with a note when Node or `work/browser-src` is absent.
+//! Run explicitly with Node.js and the external workbench sources.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
+#[path = "../../../test-support/golden.rs"]
+mod golden;
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -241,16 +241,11 @@ fn probes_for(ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
 }
 
 #[test]
+#[ignore = "requires the external workbench JavaScript sources and Node.js"]
 fn core_readers_match_the_workbench() {
-    let src = fixtures::root().join("browser-src");
-    if !src.join("platforms.js").exists() {
-        eprintln!("skipped: {} is not present", src.display());
-        return;
-    }
-    let Some(node) = node() else {
-        eprintln!("skipped: node is not installed");
-        return;
-    };
+    let platform = golden::required("browser-src/platforms.js");
+    let src = platform.parent().unwrap();
+    let node = node().expect("the workbench core reader comparison requires Node.js");
     let dir = tempfile::tempdir().unwrap();
     let phd_path = dir.path().join(PHD_NAME);
     fs::write(&phd_path, minimal_phd()).unwrap();
@@ -331,21 +326,17 @@ fn core_readers_match_the_workbench() {
         fs::write(&path, bytes).unwrap();
         list.push(json!({"path": path, "probes": probes.iter().map(|&(a, n)| json!([format!("{a}"), n])).collect::<Vec<_>>()}));
     }
-    // The constructed DDR fixtures, when present.
-    let fixtures = fixtures::root().join("revision-test/fixtures");
     for variant in ["AIX", "zOS", "zOS-RDW", "zOS-VB"] {
-        let path = fixtures.join(variant).join("core.20200101.120000.123.0002.dmp");
-        if path.exists() {
-            let probes = probes_for(&[(0x100000, 0x6000)]);
-            list.push(json!({"path": path, "probes": probes.iter().map(|&(a, n)| json!([format!("{a}"), n])).collect::<Vec<_>>()}));
-            cases.push((variant.to_string(), Vec::new(), probes));
-        }
+        let path = golden::required(&format!("revision-test/fixtures/{variant}/core.20200101.120000.123.0002.dmp"));
+        let probes = probes_for(&[(0x100000, 0x6000)]);
+        list.push(json!({"path": path, "probes": probes.iter().map(|&(a, n)| json!([format!("{a}"), n])).collect::<Vec<_>>()}));
+        cases.push((variant.to_string(), Vec::new(), probes));
     }
     let list_path = dir.path().join("cores.json");
     fs::write(&list_path, serde_json::to_vec(&list).unwrap()).unwrap();
     let driver = dir.path().join("cores.cjs");
     fs::write(&driver, DRIVER).unwrap();
-    let output = Command::new(&node).arg(&driver).arg(&src).arg(&list_path).arg(PHD_NAME).output().unwrap();
+    let output = Command::new(&node).arg(&driver).arg(src).arg(&list_path).arg(PHD_NAME).output().unwrap();
     assert!(output.status.success(), "driver failed: {}", String::from_utf8_lossy(&output.stderr));
     let theirs: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(theirs.len(), cases.len());

@@ -1,0 +1,43 @@
+{
+  "analysis": {
+    "summary": {
+      "heap_types": [],
+      "hprof_version": "JAVA PROFILE 1.0.2",
+      "reachable_heap_size": 512416,
+      "size_model": {
+        "estimated": true,
+        "incomplete_classes": 0,
+        "instance_layout_policy": "java-fields-only-v1",
+        "layout": {
+          "alignment": 8,
+          "class_pointer_bytes": 4,
+          "reference_bytes": 8,
+          "word_bytes": 8
+        },
+        "layout_source": "address-inference-with-defaults",
+        "name": "conventional-jvm-v2",
+        "producer_detection": "unsupported-class-shape",
+        "retained_size_policy": "strong-v3-runtime-class-links-root-normalization"
+      },
+      "total_arrays": 3470,
+      "total_classes": 734,
+      "total_gc_roots": 1,
+      "total_heap_size": 541080,
+      "total_instances": 7624
+    },
+    "class_histogram": [
+      {
+        "class_name": "class phd2hprof.SyntheticClassRoots",
+        "instance_count": 1,
+        "retained_size": 512416,
+        "shallow_size": 0
+      },
+      {
+        "class_name": "java.lang.String",
+        "instance_count": 2235,
+        "retained_size": 129256,
+        "shallow_size": 53640
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@
 //! Goldens are `work/browser-test/web-*.hprof`, written by `work/browser-test/check.cjs` with
 //! each PHD loaded alone and exported with the default root choice (synthetic anchors). The
 //! header timestamp was the PHD's last-modified time; it is read back from the golden here.
-//! A missing fixture skips its test with a note rather than failing.
+//! A clean checkout includes the heap-only goldens. The Node.js comparison uses the external workbench.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,18 +22,9 @@ use tenure_capture::validate::{validate_hprof, Expected};
 use tenure_capture::{convert, CaptureError, ConvertRequest, Input};
 use tenure_core::{DumpKind, RootMode, RunInputs};
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
-
-fn fixture(rel: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join(rel);
-    if path.exists() {
-        Some(path)
-    } else {
-        eprintln!("skipped: fixture {} is not present", path.display());
-        None
-    }
-}
+#[path = "../../../test-support/golden.rs"]
+mod golden;
+use golden::required;
 
 fn inputs(heap: &Path) -> RunInputs {
     RunInputs { heap: heap.to_path_buf(), heap_kind: DumpKind::Phd, javacore: None, snap: None, core: None }
@@ -49,7 +40,7 @@ fn first_difference(a: &[u8], b: &[u8]) -> Option<usize> {
 }
 
 fn check_golden(phd: &str, golden: &str, roots: RootMode) {
-    let (Some(phd), Some(golden)) = (fixture(phd), fixture(golden)) else { return };
+    let (phd, golden) = (required(phd), required(golden));
     let expected = fs::read(&golden).unwrap();
     let out = tempfile::tempdir().unwrap();
     let inputs = inputs(&phd);
@@ -73,8 +64,8 @@ fn check_golden(phd: &str, golden: &str, roots: RootMode) {
     assert_eq!(conversion.validation.instances, conversion.source.instances);
     assert_eq!(conversion.roots.synthetic_anchors, conversion.source.anchors);
     assert!(conversion.evidence.is_empty());
-    // Zero-filled array contents are holes: large-v5 has a 2 MiB primitive array.
-    #[cfg(unix)]
+    // Linux preserves sparse extents through the validator's read-only mapping.
+    #[cfg(target_os = "linux")]
     if conversion.source.placeholder_bytes >= 1 << 20 {
         use std::os::unix::fs::MetadataExt;
         let meta = fs::metadata(&conversion.hprof).unwrap();
@@ -109,6 +100,28 @@ fn large_v5_matches_workbench() {
     check_golden("large-v5.phd", "browser-test/web-large-v5.hprof", RootMode::SyntheticAnchors);
 }
 
+/// On APFS, a read-only mmap can allocate the holes. Inspect the writer's file before validation maps it.
+#[cfg(unix)]
+#[test]
+fn large_v5_writer_leaves_primitive_payload_sparse() {
+    use std::os::unix::fs::MetadataExt;
+    let phd = Phd::open(Input::open(&required("large-v5.phd")).unwrap()).unwrap();
+    let cat = catalog(&phd, &IdSet::default(), &mut |_| Ok(())).unwrap();
+    let file = tempfile::tempfile().unwrap();
+    let req = WriteRequest {
+        phd: &phd,
+        catalog: &cat,
+        companions: Companions::default(),
+        timestamp_ms: 0,
+        recovered_only: false,
+        fallback_csv: None,
+    };
+    write_hprof(&req, file.try_clone().unwrap(), &mut |_| Ok(())).unwrap();
+    let meta = file.metadata().unwrap();
+    let stored = meta.blocks() * 512;
+    assert!(stored + (1 << 20) < meta.len(), "{stored} of {} bytes stored", meta.len());
+}
+
 /// With nothing recovered, "recovered roots only" falls back to anchors, as in the workbench.
 #[test]
 fn recovered_only_without_roots_keeps_anchors() {
@@ -116,7 +129,7 @@ fn recovered_only_without_roots_keeps_anchors() {
 }
 
 fn check_golden_with_card(phd: &str, golden: &str) {
-    let (Some(phd), Some(golden)) = (fixture(phd), fixture(golden)) else { return };
+    let (phd, golden) = (required(phd), required(golden));
     let expected = fs::read(&golden).unwrap();
     let out = tempfile::tempdir().unwrap();
     let inputs = inputs(&phd);
@@ -134,7 +147,7 @@ fn check_golden_with_card(phd: &str, golden: &str) {
 
 #[test]
 fn missing_companions_warn_and_preserve_the_phd_export() {
-    let (Some(phd), Some(golden)) = (fixture("legacy.phd"), fixture("browser-test/web-legacy.hprof")) else { return };
+    let (phd, golden) = (required("legacy.phd"), required("browser-test/web-legacy.hprof"));
     let expected = fs::read(&golden).unwrap();
     let out = tempfile::tempdir().unwrap();
     let mut inputs = inputs(&phd);
@@ -162,7 +175,7 @@ fn missing_companions_warn_and_preserve_the_phd_export() {
 /// Catalogue counts the workbench logged for the same fixture (`check.cjs`, `final-browser.log`).
 #[test]
 fn openj9_sample_catalogue() {
-    let Some(phd) = fixture("openj9-sample.phd") else { return };
+    let phd = required("openj9-sample.phd");
     let phd = Phd::open(Input::open(&phd).unwrap()).unwrap();
     assert_eq!((phd.version, phd.width, phd.j9), (6, 8, true));
     let cat = catalog(&phd, &IdSet::default(), &mut |_| Ok(())).unwrap();
@@ -175,10 +188,13 @@ fn openj9_sample_catalogue() {
     );
 }
 
-/// `truncated.phd` is the first 246 bytes of a real PHD: the error names where it ran out.
+/// The reader reports the offset where a truncated PHD ran out.
 #[test]
 fn truncated_phd_reports_offset() {
-    let Some(phd) = fixture("browser-test/truncated.phd") else { return };
+    let source = fs::read(required("openj9-sample.phd")).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let phd = scratch.path().join("truncated.phd");
+    fs::write(&phd, &source[..246]).unwrap();
     let out = tempfile::tempdir().unwrap();
     let inputs = inputs(&phd);
     let request = ConvertRequest {
@@ -202,7 +218,7 @@ fn truncated_phd_reports_offset() {
 
 #[test]
 fn cancellation_removes_partial_output() {
-    let Some(phd) = fixture("large-v5.phd") else { return };
+    let phd = required("large-v5.phd");
     struct Stop(u32);
     impl tenure_capture::Observer for Stop {
         fn progress(&mut self, p: tenure_core::Progress) {
@@ -245,8 +261,8 @@ fn not_a_phd() {
 
 #[test]
 fn validator_accepts_goldens() {
-    for name in ["web-legacy", "web-openj9-sample", "web-large-v5", "web-capture"] {
-        let Some(path) = fixture(&format!("browser-test/{name}.hprof")) else { continue };
+    for name in ["web-legacy", "web-openj9-sample", "web-large-v5"] {
+        let path = required(&format!("browser-test/{name}.hprof"));
         let v = validate_hprof(&Input::open(&path).unwrap(), None, &mut |_| Ok(())).unwrap();
         assert_eq!(v.missing_roots, 0, "{name}");
         assert_eq!(v.version, "JAVA PROFILE 1.0.2");
@@ -255,8 +271,9 @@ fn validator_accepts_goldens() {
 
 #[test]
 fn validator_rejects_short_fixture() {
-    let Some(path) = fixture("revision-test/fixtures/short.hprof") else { return };
-    let error = validate_hprof(&Input::open(&path).unwrap(), None, &mut |_| Ok(())).unwrap_err().to_string();
+    let golden = Input::open(&required("browser-test/web-legacy.hprof")).unwrap();
+    let short = golden.slice("short.hprof", 0, golden.len() - 20).unwrap();
+    let error = validate_hprof(&short, None, &mut |_| Ok(())).unwrap_err().to_string();
     assert!(error.contains("HPROF record offset"), "{error}");
 }
 
@@ -457,13 +474,11 @@ fn validator_rejections() {
 }
 
 /// Release-mode timing on the largest fixture: `cargo test --release -p tenure-capture --test
-/// golden_phd -- --ignored --nocapture`.
+/// golden_phd time_large_v5 -- --ignored --exact --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "benchmark: 20 conversions"]
 fn time_large_v5() {
-    let (Some(phd), Some(golden)) = (fixture("large-v5.phd"), fixture("browser-test/web-large-v5.hprof")) else {
-        return;
-    };
+    let (phd, golden) = (required("large-v5.phd"), required("browser-test/web-large-v5.hprof"));
     let expected = fs::read(&golden).unwrap();
     let inputs = inputs(&phd);
     let mut best = f64::MAX;
@@ -639,21 +654,18 @@ fn plan(cat: &mut Catalog, i: usize, done: &mut Vec<bool>) -> Option<FieldPlan> 
 }
 
 #[test]
+#[ignore = "requires the external workbench JavaScript sources and Node.js"]
 fn companion_contract_matches_workbench_writer() {
-    let src = fixtures::root().join("browser-src");
-    let (Some(phd_path), true) = (fixture("openj9-sample.phd"), src.join("hprof.js").exists()) else { return };
+    let writer = required("browser-src/hprof.js");
+    let src = writer.parent().unwrap();
+    let phd_path = required("openj9-sample.phd");
     let out = tempfile::tempdir().unwrap();
     let driver = out.path().join("drive.cjs");
     fs::write(&driver, DRIVER).unwrap();
-    let node = std::process::Command::new("node").arg(&driver).arg(&src).arg(&phd_path).arg(out.path()).output();
-    let node = match node {
-        Ok(o) if o.status.success() => o,
-        Ok(o) => panic!("the workbench driver failed: {}", String::from_utf8_lossy(&o.stderr)),
-        Err(_) => {
-            eprintln!("skipped: node is not installed");
-            return;
-        }
-    };
+    let node = std::process::Command::new("node")
+        .arg(&driver).arg(src).arg(&phd_path).arg(out.path()).output()
+        .expect("the workbench writer comparison requires Node.js");
+    assert!(node.status.success(), "the workbench driver failed: {}", String::from_utf8_lossy(&node.stderr));
     eprintln!("{}", String::from_utf8_lossy(&node.stdout).trim());
 
     let phd = Phd::open(Input::open(&phd_path).unwrap()).unwrap();
@@ -739,12 +751,9 @@ fn companion_contract_matches_workbench_writer() {
 /// Heap-only conversion of any PHD, for timing at scale: `TENURE_PHD=/path/to.phd cargo test
 /// --release -p tenure-capture --test golden_phd time_any_phd -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "benchmark: requires TENURE_PHD"]
 fn time_any_phd() {
-    let Some(phd) = std::env::var_os("TENURE_PHD").map(PathBuf::from) else {
-        eprintln!("skipped: set TENURE_PHD");
-        return;
-    };
+    let phd = PathBuf::from(std::env::var_os("TENURE_PHD").expect("set TENURE_PHD for this benchmark"));
     // `TENURE_OUT` keeps the HPROF for comparison; otherwise it goes to a temporary folder.
     let temp = tempfile::tempdir().unwrap();
     let out = std::env::var_os("TENURE_OUT").map(PathBuf::from).unwrap_or_else(|| temp.path().to_path_buf());

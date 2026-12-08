@@ -33,7 +33,17 @@ Run the capture, event matching, watcher and engine tests on Linux, macOS or Win
 cargo test --locked -p tenure-capture -p tenure-core -p tenure-engine -p tenure-watch -- --test-threads=1
 ```
 
-For interface work, run `cargo test --locked -p tenure-app` on Windows or macOS. For analyzer changes, run `cargo test --locked -p hprof-analyzer --lib -- --test-threads=1`. Tests that need the optional workbench corpus look in `fixtures/` or the path in `TENURE_TEST_FIXTURES`. The example heap and the application's built-in self-test ship in the checkout.
+For interface work, run `cargo test --locked -p tenure-app` on Windows or macOS. For analyzer changes, run `cargo test --locked -p hprof-analyzer --lib -- --test-threads=1`.
+
+CI compares PHD v4, v5 and v6 conversions and four constructed core variants byte for byte with exports from the independent browser workbench. The checkout includes those inputs and expected files. The engine also checks the OpenJ9 sample against recorded HeapLens results. A missing reference file fails the test. [Fixture provenance](test-support/goldens/README.md)
+
+The larger workbench comparisons appear as `ignored` with a reason. To run the capture fidelity suite with the full external corpus and Node.js installed, use the following command. It includes the 321 MB IBM Java 8 export comparison and excludes the timing benchmarks.
+
+```sh
+TENURE_TEST_FIXTURES=/absolute/path/to/work cargo test --release --locked -p tenure-capture -- --include-ignored --skip time_ --test-threads=1
+```
+
+`TENURE_TEST_FIXTURES` overrides the fixture root. Without it, tests use a local `fixtures/` directory if present, then the bundled `test-support/goldens/`. A partial override will report missing required files.
 
 ## Open a pull request
 

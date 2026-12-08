@@ -24,3 +24,14 @@ javacore.*.txt
 *.hprof.gz
 *.dmp.gz
 !crates/tenure-app/assets/selftest/heap.phd.gz
+# Reviewed golden inputs and workbench exports used by CI.
+!/test-support/goldens/legacy.phd
+!/test-support/goldens/large-v5.phd
+!/test-support/goldens/openj9-sample.phd
+!/test-support/goldens/browser-test/web-legacy.hprof
+!/test-support/goldens/browser-test/web-large-v5.hprof
+!/test-support/goldens/browser-test/web-openj9-sample.hprof
+!/test-support/goldens/revision-test/fixtures/*/heapdump.20200101.120000.123.0001.phd
+!/test-support/goldens/revision-test/fixtures/*/core.20200101.120000.123.0002.dmp
+!/test-support/goldens/revision-test/fixtures/*/check.hprof
+!/test-support/goldens/revision-test/fixtures/formatted/Snap.20261204.101333.82225.0003.trc

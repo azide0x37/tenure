@@ -24,6 +24,16 @@ fn expected() -> Value {
 #[path = "../../../test-support/fixtures.rs"]
 mod fixtures;
 
+#[test]
+#[ignore = "requires the complete external workbench container corpus"]
+fn every_workbench_container_is_present() {
+    let expected = expected();
+    for label in expected["signatures"].as_object().unwrap().keys().filter(|key| !key.starts_with("synthetic/")) {
+        let path = fixtures::root().join(label);
+        assert!(path.is_file(), "missing container fixture: {}", path.display());
+    }
+}
+
 fn crc_of(path: &Path) -> String {
     let mut crc = flate2::Crc::new();
     crc.update(&fs::read(path).unwrap());

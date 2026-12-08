@@ -8,10 +8,10 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-#[path = "../../../test-support/fixtures.rs"]
-mod fixtures;
+#[path = "../../../test-support/golden.rs"]
+mod golden;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -148,14 +148,6 @@ fn describe(name: &str, objects: u64, outcome: &Outcome, harness: &Harness) {
     }
 }
 
-fn fixture(name: &str) -> Option<PathBuf> {
-    let path = fixtures::root().join("browser-test").join(name);
-    path.is_file().then_some(path).or_else(|| {
-        eprintln!("note: {name} is not present; skipping");
-        None
-    })
-}
-
 /// What the engine's counting pass makes of a dump, printed for comparison with what a run
 /// then uses.
 fn price(path: &Path) -> hprof_analyzer::indexed::estimate::Estimate {
@@ -187,9 +179,9 @@ fn objects_in(report: &RunReport) -> u64 {
 
 /// The largest real dump at hand, with the index in memory and then on disk.
 #[test]
-#[ignore]
+#[ignore = "requires the external IBM Java 8 reference export"]
 fn ibm8_in_memory_and_on_disk() {
-    let Some(path) = fixture("web-ibm8.hprof") else { return };
+    let path = golden::required("browser-test/web-ibm8.hprof");
     let estimate = price(&path);
     for (name, physical) in [("web-ibm8, memory", None), ("web-ibm8, disk", Some(1))] {
         let harness = start(physical);

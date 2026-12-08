@@ -56,5 +56,7 @@ Small edits
 - `RecordCounts::observe` is `pub(crate)` (used by estimate.rs); module declarations for the
   additions; Cargo.toml rewritten for the above, with upstream warnings allowed.
 
-No analysis algorithm (parsing, sizing, dominators, retained sizes, suspects, waste, HeapQL)
-was changed.
+HeapQL changes
+- Instance and dominator table scans iterate node by node. Ordinary paged selects keep the
+  requested rows while counting matches. Materialized plans share a row-memory allowance,
+  scan limit, and deadline, with cooperative cancellation in the query executor.

@@ -333,37 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_a_running_query_releases_the_worker_for_the_next_ticket() {
-        struct WaitingModel(Sender<()>);
-        impl HeapModel for WaitingModel {
-            fn fill(&self, _: &mut RunReport) {}
-            fn answer(&self, _: &Query) -> Answer { Answer::Objects(Vec::new()) }
-            fn answer_cancellable(&self, query: &Query, cancel: &AtomicBool) -> Answer {
-                if !matches!(query, Query::HeapQl { .. }) { return self.answer(query); }
-                self.0.send(()).unwrap();
-                let deadline = std::time::Instant::now() + Duration::from_secs(5);
-                while !cancel.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                assert!(cancel.load(Ordering::Relaxed));
-                Answer::Error("Query cancelled".into())
-            }
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let (tx, events) = channel();
-        let (started, waiting) = channel();
-        let engine = Engine::start(EngineConfig { cache_dir: dir.path().into(), demo: true, physical_memory_bytes: None, cache_cap_bytes: 0 }, move |e| { let _ = tx.send(e); });
-        let job = JobId(1);
-        engine.models.lock().unwrap().insert(job, Loaded { model: Arc::new(WaitingModel(started)), used: 1 });
-        let first = engine.ask(job, Query::HeapQl { text: "SELECT * FROM instances".into(), page: 0, page_size: 1 });
-        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
-        let second = engine.ask(job, Query::Dominated { object: None });
-        engine.cancel_query(first);
-        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Error(e), .. } if ticket == first && e.contains("cancelled")));
-        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Objects(_), .. } if ticket == second));
-    }
-
-    #[test]
     fn a_demo_run_reports_progress_partials_and_answers() {
         let dir = tempfile::tempdir().unwrap();
         let (tx, rx) = channel();
@@ -414,5 +383,36 @@ mod tests {
             }
         }
         assert!(cancelled);
+    }
+
+    #[test]
+    fn cancelling_a_running_query_releases_the_worker_for_the_next_ticket() {
+        struct WaitingModel(Sender<()>);
+        impl HeapModel for WaitingModel {
+            fn fill(&self, _: &mut RunReport) {}
+            fn answer(&self, _: &Query) -> Answer { Answer::Objects(Vec::new()) }
+            fn answer_cancellable(&self, query: &Query, cancel: &AtomicBool) -> Answer {
+                if !matches!(query, Query::HeapQl { .. }) { return self.answer(query); }
+                self.0.send(()).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !cancel.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(cancel.load(Ordering::Relaxed));
+                Answer::Error("Query cancelled".into())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, events) = channel();
+        let (started, waiting) = channel();
+        let engine = Engine::start(EngineConfig { cache_dir: dir.path().into(), demo: true, physical_memory_bytes: None, cache_cap_bytes: 0 }, move |e| { let _ = tx.send(e); });
+        let job = JobId(1);
+        engine.models.lock().unwrap().insert(job, Loaded { model: Arc::new(WaitingModel(started)), used: 1 });
+        let first = engine.ask(job, Query::HeapQl { text: "SELECT * FROM instances".into(), page: 0, page_size: 1 });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = engine.ask(job, Query::Dominated { object: None });
+        engine.cancel_query(first);
+        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Error(e), .. } if ticket == first && e.contains("cancelled")));
+        assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), EngineEvent::Answer { ticket, answer: Answer::Objects(_), .. } if ticket == second));
     }
 }
